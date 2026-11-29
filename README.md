@@ -1,10 +1,25 @@
-# ManiaLab
+# ManiaLab — v0.2
 
-A standalone browser practice tool. Open ManiaLab.html in Chrome, Edge, or a recent Firefox browser. No network or music is required.
-The hosted source is in dist/ and can be served as static files.
+An independent browser-based mania training workspace. [Play on GitHub Pages](https://daytondeltap.github.io/osu-mania-practice-web/).
 
-Includes 34 generated practice families; 4�9-key generation; imported .osu and .osz mania maps (1�18 key modes); note and hold parsing; approximate overlapping pattern classification; range selection; hands/lane/tap/hold isolation; optional audio and metronome; retry, looping, adaptive rate, and local progress.
+## Features
 
-Adapted the upstream Web-Osu-Mania parser conventions and persisted settings schema/default keybinds from HecticKiwi/Web-Osu-Mania at revision 6735b28ff131586493d7c407b586f9e862c0e096 (MIT). The practice renderer and scorer are independent lightweight implementations, not the full upstream game runtime. Classification heuristics and grading are training estimates rather than official scoring.
+- 34 generated pattern families, adjustable tempo, key mode and speed.
+- Local .osu / .osz import, optional music, chart timeline and lane or hand isolation.
+- Silent drills, automated visual preview, section loops, and adaptive rate.
+- Reworked player with rate-scaled OD hit windows, queued per-lane input, separate long-note head/tail judgement, ScoreV2-style score/accuracy, real hit-error samples and unstable rate.
+- Integrated timing-point/SV displacement rather than endpoint SV approximation.
+- Animated receptor lighting, press/release easing, hit pulses, four note shapes, color palettes, customizable widths, upscroll, and compact HUD.
+- Primary/secondary keybinds and gamepad input, local settings and practice history.
 
-Validation: 34 base pattern families generated and analyzed across 4K, 7K and 9K; raw chart, hold, SV and compressed OSZ fixture parsed; JavaScript syntax checks passed. Interactive browser timing has not been manually verified.
+## Run
+
+The root is a static site. GitHub Pages deploys it automatically from main using the existing workflow. For local development, serve the root with any static HTTP server.
+
+## Credits
+
+Adapted MIT-licensed mechanics and settings conventions from [HecticKiwi/Web-Osu-Mania](https://github.com/HecticKiwi/Web-Osu-Mania), Danny Duong, revision 6735b28ff131586493d7c407b586f9e862c0e096. See LICENSE-upstream.txt. The renderer, practice runtime, drill generator, and workbench are original and do not include third-party skin assets. This is a practice tool, not an official osu! score submission client.
+
+## Regression checks
+
+Run `npm test` with Node.js 20+; no package installation is required. The suite covers key-input queues, long-note heads/releases, playback-rate timing windows, integrated SV, and 102 generated chart playback fixtures.
