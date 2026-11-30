@@ -77,3 +77,10 @@ test("continuous and single repetition modes",()=>{
  assert.equal(new RepetitionTracker({mode:"once"}).record({acc:80}),false);
  assert.equal(new RepetitionTracker({mode:"infinite"}).record({acc:80}),true);
 });
+test("HTML contains every statically bound application control",async()=>{
+ const {readFile}=await import("node:fs/promises");
+ const html=await readFile(new URL("../index.html",import.meta.url),"utf8"),js=await readFile(new URL("../app.js",import.meta.url),"utf8");
+ const ids=new Set(Array.from(html.matchAll(/\bid="([^"]+)"/g),m=>m[1])),dynamic=new Set(["bindMode","constant","mirror","odOverride","resetKeys","resetSettings"]);
+ const missing=Array.from(new Set(Array.from(js.matchAll(/\$\("([^"]+)"\)/g),m=>m[1]))).filter(id=>!ids.has(id)&&!dynamic.has(id));
+ assert.deepEqual(missing,[]);
+});

@@ -1,4 +1,4 @@
-import {BeatGrid} from "./metronome.js?v=41";
+import {BeatGrid} from "./metronome.js?v=42";
 const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
 export function cleanRange(start,end,duration,minSpan=1){
  const d=Math.max(0,Number(duration)||0),a=clamp(Number(start)||0,0,d),b=clamp(Number(end)||0,0,d);

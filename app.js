@@ -1,10 +1,10 @@
-import {defaults,keyModes,parseOsu,beatAt} from "./upstream.js?v=41";
-import {PracticePlayer,PlaybackClock,createScrollMap,JUDGE_COLORS} from "./player-core.js?v=41";
-import {StageRenderer,paintPreview,laneColor} from "./stage-renderer.js?v=41";
-import {layoutStage,desiredStageWidth} from "./playfield-layout.js?v=41";
-import {BeatGrid,ClickTrack,normalizeMetronome,tapBpm} from "./metronome.js?v=41";
-import {patterns,generate,analyze,isolate,unzip} from "./engine.js?v=41";
-import {cleanRange,snapTime,cropNotes,expandHoldBoundaries,zoomWindow,panWindow,chartTempo,rateForBpm,cropStats,chartIdentity,RepetitionTracker} from "./cropper.js?v=41";
+import {defaults,keyModes,parseOsu,beatAt} from "./upstream.js?v=42";
+import {PracticePlayer,PlaybackClock,createScrollMap,JUDGE_COLORS} from "./player-core.js?v=42";
+import {StageRenderer,paintPreview,laneColor} from "./stage-renderer.js?v=42";
+import {layoutStage,desiredStageWidth} from "./playfield-layout.js?v=42";
+import {BeatGrid,ClickTrack,normalizeMetronome,tapBpm} from "./metronome.js?v=42";
+import {patterns,generate,analyze,isolate,unzip} from "./engine.js?v=42";
+import {cleanRange,snapTime,cropNotes,expandHoldBoundaries,zoomWindow,panWindow,chartTempo,rateForBpm,cropStats,chartIdentity,RepetitionTracker} from "./cropper.js?v=42";
 const $=id=>document.getElementById(id), clamp=(x,a,b)=>Math.min(b,Math.max(a,x)), fmt=t=>{let s=Math.max(0,Math.floor(t/1000));return Math.floor(s/60)+":"+String(s%60).padStart(2,"0")}, name=id=>patterns.find(p=>p.id===id)?.name||id;
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const load=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))||d}catch{return d}},save=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch{}};
