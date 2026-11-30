@@ -45,9 +45,9 @@ export function layoutStage(w,h,keys,s={}){
   laneAt:x=>bound(Math.floor(x/stride),0,k-1),
   // A bar's leading edge (rather than centre) reaches the goal at chart time.
   noteCenter:y=>style==="bars"?y+dir*noteHeight/2:y,
-  // Practice rate belongs exclusively to the song clock. Keeping the
-  // chart-space scale fixed preserves note spacing and slows movement
-  // by the same factor as the music (rather than compensating for rate).
-  pixelsPerChartMs:()=>playHeight/(MAX_TIME_RANGE/bound(num(s.scrollSpeed,20),5,40))
+  // The chosen scroll speed is a visual speed per real-time millisecond.
+  // Practice tempo changes chart time; inverse scaling expands/compacts
+  // note spacing at slower/faster song rates without changing travel speed.
+  pixelsPerChartMs:rate=>playHeight/(MAX_TIME_RANGE/bound(num(s.scrollSpeed,20),5,40))/Math.max(.1,num(rate,1))
  };
 }

@@ -57,3 +57,6 @@ All modes use the same judgement, rendering, metronome and input path as normal 
 
 ### 0.5.1 — Practice speed correction
 Playback percentage now scales the song clock and on-screen note movement together. Note spacing stays unchanged at a fixed chart time; the separate scroll speed setting still controls visual spacing. Works with constant scroll and beatmap SV.
+
+### 0.5.2 — Tempo-only practice speed
+Practice speed now changes the tempo of actual song audio, note timing, and chart-following metronome together, leaving the selected visual scroll speed unchanged. At 50% speed, note gaps and hold lengths double visually; at 200%, they halve. Audio playback retains pitch where supported, including crop listening, repeat and resume. Song audio requires an imported beatmap containing audio.

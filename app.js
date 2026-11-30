@@ -1,9 +1,9 @@
-import {normalizeTraining,BpmLadder,composeTraining,isolateTraining,WeaknessTracker,PatternGrid} from "./training.js?v=44";
+import {normalizeTraining,BpmLadder,composeTraining,isolateTraining,WeaknessTracker,PatternGrid} from "./training.js?v=46";
 import {CanvasSurface,FrameBudget} from "./performance.js?v=44";
 import {defaults,keyModes,parseOsu,beatAt} from "./upstream.js?v=44";
-import {PracticePlayer,PlaybackClock,createScrollMap,JUDGE_COLORS} from "./player-core.js?v=44";
-import {StageRenderer,paintPreview,laneColor} from "./stage-renderer.js?v=45";
-import {layoutStage,desiredStageWidth} from "./playfield-layout.js?v=45";
+import {PracticePlayer,PlaybackClock,createScrollMap,JUDGE_COLORS,configurePracticeAudio,playPracticeAudio} from "./player-core.js?v=46";
+import {StageRenderer,paintPreview,laneColor} from "./stage-renderer.js?v=46";
+import {layoutStage,desiredStageWidth} from "./playfield-layout.js?v=46";
 import {BeatGrid,ClickTrack,normalizeMetronome,tapBpm} from "./metronome.js?v=44";
 import {patterns,generate,analyze,isolate,unzip} from "./engine.js?v=44";
 import {cleanRange,snapTime,cropNotes,expandHoldBoundaries,zoomWindow,panWindow,chartTempo,rateForBpm,cropStats,chartIdentity,RepetitionTracker,notesInRange} from "./cropper.js?v=44";
@@ -254,9 +254,9 @@ function renderReps(){
 function stopListen(){if(cropListen){cropListen.audio.pause();clearInterval(cropListen.timer);cropListen=null}$("listenCrop").textContent="Listen"}
 $("listenCrop").onclick=()=>{
  if(cropListen){stopListen();return}if(!audioUrl)return;
- const a=new Audio(audioUrl);a.volume=settings.musicVolume;a.playbackRate=cropRate();a.currentTime=range[0]/1000;
+ const a=new Audio(audioUrl);a.volume=settings.musicVolume;configurePracticeAudio(a,cropRate());
  const end=range[1]/1000;cropListen={audio:a,timer:setInterval(()=>{if(a.currentTime>=end||a.ended)stopListen()},25)};
- a.play().catch(()=>{stopListen();toast("Unable to play audio.")});$("listenCrop").textContent="Stop listening";
+ try{playPracticeAudio(a,cropRate(),range[0]).catch(()=>{if(cropListen?.audio===a){stopListen();toast("Unable to play audio.")}})}catch{stopListen();toast("Unable to play audio.")}$("listenCrop").textContent="Stop listening";
 };
 function launchCrop(watch=false){
  stopListen();const a=Number($("start").value)*1000,b=Number($("end").value)*1000;if(Math.abs(a-range[0])>1||Math.abs(b-range[1])>1)applyRangeFields();
@@ -749,9 +749,9 @@ function resetAttempt(){
  }});
  game.scroll=createScrollMap(game.chart,settings.mods.constantSpeed);
  game.clock=new PlaybackClock(game.range[0]-(settings.countIn||2)*1000*game.rate,game.rate,performance.now());
- game.finished=false;game.audioStarted=false;game.audioReady=false;game.lastFrame=0;game.fps=60;game.hudDirty=true;game.lastHud=0;game.lastKps=0;game.gamepadSources=new Set();game.autoIndex=0;
+ game.finished=false;game.audioStarted=false;game.audioReady=false;game.audioEpoch=(game.audioEpoch||0)+1;game.lastFrame=0;game.fps=60;game.hudDirty=true;game.lastHud=0;game.lastKps=0;game.gamepadSources=new Set();game.autoIndex=0;
  game.autoEvents=game.config.watch?game.attemptSource.flatMap((n,i)=>[{t:n.t,lane:n.lane,down:true,id:"auto"+i},{t:n.end>n.t?n.end:n.t+Math.min(30,12*game.rate),lane:n.lane,down:false,id:"auto"+i}]).sort((a,b)=>a.t-b.t||Number(a.down)-Number(b.down)):[];
- if(game.audio){try{game.audio.pause();game.audio.playbackRate=game.rate;game.audio.currentTime=Math.max(0,game.clock.start/1000)}catch{}}
+ if(game.audio){try{game.audio.pause();configurePracticeAudio(game.audio,game.rate);game.audio.currentTime=Math.max(0,game.clock.start/1000)}catch{}}
  updateStageLayout();
  $("game").classList.toggle("minimal-hud",!!settings.minimalHud);
  $("gameOverlay").classList.add("hidden");$("gamePause").textContent="Pause";$("gameRate").textContent=game.training?fmtBpm(chartTempo(game.chart,game.source[0].t)*game.rate)+" BPM":Math.round(game.rate*100)+"%";$("attempt").textContent=game.attempt;$("gameRepProgress").textContent=game.config.crop&&!game.config.watch?"Reps "+game.tracker.label:"";$("gameMode").textContent=game.config.watch?"WATCH":game.training?trainingNames[game.training.mode]?.toUpperCase()||"FOCUS REPLAY":game.config.audio?"MUSIC":"SILENT DRILL";if(game.training)$("gameRepProgress").textContent=trainingStatus();
@@ -807,6 +807,12 @@ function updateGamepad(frame){
   else if(!down&&active){game.gamepadSources.delete(b.token);release(b.lane,b.id,{timeStamp:frame})}
  }
 }
+function startPracticeMusic(g,t){
+ const epoch=++g.audioEpoch;g.audioReady=false;
+ const valid=()=>game===g&&g.audioEpoch===epoch&&!g.finished&&!g.clock.paused;
+ const fail=()=>{if(valid())toast("Music unavailable; continuing silently.")};
+ try{Promise.resolve(playPracticeAudio(g.audio,g.rate,t)).then(()=>{if(valid())g.audioReady=true},fail)}catch{fail()}
+}
 function tick(frame=performance.now()){
  if(!game)return;
  const started=performance.now(),idle=game.finished||game.clock.paused;
@@ -816,8 +822,7 @@ function tick(frame=performance.now()){
  game.lastFrame=frame;let t=now(frame);
  if(!game.clock.paused&&!game.finished){
   if(game.audio&&!game.audioStarted&&t>=0){
-   const g=game;game.audioStarted=true;const attempt=g.attempt;
-   try{game.audio.currentTime=Math.max(0,t/1000);game.audio.play().then(()=>{if(game===g&&g.attempt===attempt)game.audioReady=true}).catch(()=>{if(game===g)toast("Music unavailable; continuing silently.")})}catch{}
+   game.audioStarted=true;startPracticeMusic(game,t);
   }
   if(game.audioReady&&!game.audio.paused&&!game.audio.seeking&&game.audio.readyState>=2)game.clock.correct(game.audio.currentTime*1000,frame);
   t=now(frame);
@@ -883,10 +888,10 @@ function pauseGame(){
  if(!game||game.finished)return;
  if(game.clock.paused){
   game.clock.resume(performance.now());game.lastFrame=0;startGameMetro();game.player.suspendInputs();game.gamepadSources.clear();
-  if(game.audioStarted&&game.audio){try{game.audio.currentTime=Math.max(0,now()/1000);game.audio.play().catch(()=>{})}catch{}}
+  if(game.audioStarted&&game.audio)startPracticeMusic(game,now());
   $("gameOverlay").classList.add("hidden");$("gamePause").textContent="Pause";
  }else{
-  game.clock.pause(performance.now());stopGameMetro();game.audio?.pause();game.player.suspendInputs();game.gamepadSources.clear();
+  game.clock.pause(performance.now());stopGameMetro();game.audioEpoch++;game.audioReady=false;game.audio?.pause();game.player.suspendInputs();game.gamepadSources.clear();
   $("weakResult").classList.add("hidden");$("resultMetrics").classList.add("hidden");$("repOverlay").classList.add("hidden");$("stopReps").classList.add("hidden");$("overlayTitle").textContent="Paused";$("overlayText").textContent="Resume when you're ready."; $("overlayResume").textContent="Resume";$("gameOverlay").classList.remove("hidden");$("gamePause").textContent="Resume";
  }
 }

@@ -21,8 +21,8 @@ for(const style of ["bars","circles","arrows","diamonds"])for(const upscroll of 
  }else{
   close(g.noteWidth,90);close(g.noteHeight,90);close(g.goalY,g.hit);close(g.noteCenter(g.hit),g.hit);
  }
- close(g.pixelsPerChartMs(1.5),g.pixelsPerChartMs(1));
- close(g.pixelsPerChartMs(.5),g.pixelsPerChartMs(1));
+ close(g.pixelsPerChartMs(1.5)*1.5,g.pixelsPerChartMs(1));
+ close(g.pixelsPerChartMs(.5)*.5,g.pixelsPerChartMs(1));
  assert.equal(g.laneAt(399.9),3);
 });
 test("responsive layout prevents negative lanes with high key count and spacing",()=>{

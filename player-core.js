@@ -129,7 +129,24 @@ export class PlaybackClock{
   this.lastCorrection=now;
   // Gradual adjustment avoids sudden note jumps and prevents a backward
   // clock on ordinary frames. Silent playback never enters this path.
-  if(Math.abs(diff)>18)this.start+=clamp(diff*.06,-elapsed*this.rate*.35,elapsed*this.rate*.35);
+  if(Math.abs(diff)>18*this.rate)this.start+=clamp(diff*.06,-elapsed*this.rate*.35,elapsed*this.rate*.35);
  }
 }
 
+
+// HTML media time is in ORIGINAL song seconds even when playbackRate changes.
+// Set both rate properties so loading/seeking/resuming cannot restore 1x.
+export function configurePracticeAudio(media,rate){
+ const speed=clamp(Number.isFinite(rate)?rate:1,.25,2);
+ media.defaultPlaybackRate=speed;
+ media.playbackRate=speed;
+ if("preservesPitch" in media)media.preservesPitch=true;
+ else if("webkitPreservesPitch" in media)media.webkitPreservesPitch=true;
+ return speed;
+}
+export function playPracticeAudio(media,rate,chartTime){
+ configurePracticeAudio(media,rate);
+ // No division by speed: currentTime is a source-audio timestamp.
+ media.currentTime=Math.max(0,chartTime/1000);
+ return media.play();
+}

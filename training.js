@@ -1,5 +1,5 @@
 import {generate,patterns} from "./engine.js?v=44";
-import {ACC_WEIGHTS} from "./player-core.js?v=44";
+import {ACC_WEIGHTS} from "./player-core.js?v=46";
 const clamp=(n,a,b)=>Math.max(a,Math.min(b,n));
 const num=(v,f)=>Number.isFinite(+v)&&String(v).trim()!==""?+v:f;
 export function normalizeTraining(c={}){

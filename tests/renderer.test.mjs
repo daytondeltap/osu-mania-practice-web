@@ -24,10 +24,10 @@ for(const style of ["bars","circles","arrows","diamonds"])for(const upscroll of 
 
 // Compare real canvas sprite positions at equal chart times and equal
 // wall-clock intervals; exercise both scroll directions and SV maps.
-for(const upscroll of [false,true])for(const constant of [true,false])test("practice rate scales note motion, not spacing: "+(upscroll?"up":"down")+" / "+(constant?"constant":"SV"),()=>{
+for(const upscroll of [false,true])for(const constant of [true,false])test("practice tempo changes spacing, not scroll speed: "+(upscroll?"up":"down")+" / "+(constant?"constant":"SV"),()=>{
  const settings={...defaults,upscroll,showErrorBar:false,scrollSpeed:10};
  const chart={duration:2000,timing:[{t:0,beatLength:500,uninherited:true},{t:500,beatLength:-75,uninherited:false,sv:1.333333}]};
- const notes=[{lane:0,t:1100,end:1100},{lane:0,t:1300,end:1300}];
+ const notes=[{lane:0,t:750,end:750},{lane:0,t:800,end:800}];
  function render(rate,wall){
   const player=new PracticePlayer(notes,4,{rate}),clock=new PlaybackClock(600,rate,0),scroll=createScrollMap(chart,constant);
   const game={player,scroll,range:[0,2000],rate,fps:60},r=new StageRenderer(4),draws=[];
@@ -37,11 +37,11 @@ for(const upscroll of [false,true])for(const constant of [true,false])test("prac
  }
  const base=render(1,0);
  for(const rate of [.25,.5,.75,1.5,2]){
-  const initial=render(rate,0),next=render(rate,100),normal=render(1,100);
+  const initial=render(rate,0),next=render(rate,40),normal=render(1,40);
   for(let i=0;i<2;i++){
-   assert.ok(Math.abs(initial[i]-base[i])<1e-8,"starting position unchanged");
-   assert.ok(Math.abs((next[i]-initial[i])-(normal[i]-base[i])*rate)<1e-8,"movement follows practice speed");
+   
+   assert.ok(Math.abs((next[i]-initial[i])-(normal[i]-base[i]))<1e-8,"visual movement stays constant");
   }
-  assert.ok(Math.abs((next[1]-next[0])-(base[1]-base[0]))<1e-8,"spacing unchanged");
+  assert.ok(Math.abs((next[1]-next[0])-(base[1]-base[0])/rate)<1e-8,"spacing follows song tempo");
  }
 });
