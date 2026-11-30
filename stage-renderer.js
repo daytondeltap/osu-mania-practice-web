@@ -1,5 +1,5 @@
 import {JUDGE_COLORS,JUDGEMENTS} from "./player-core.js?v=44";
-import {layoutStage,arrowAngle} from "./playfield-layout.js?v=44";
+import {layoutStage,arrowAngle} from "./playfield-layout.js?v=45";
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 const palettes={classic:["#f0f3fa","#81b0ee","#81b0ee","#f0f3fa"],cool:["#87aaf9","#81e1db","#a0e0f7","#a49bf6"],mono:["#dce5f4","#dce5f4","#dce5f4","#dce5f4"],rose:["#e6e5fd","#de9ed9","#de9ed9","#e6e5fd"]};
 export function laneColor(i,k,theme="classic"){
@@ -87,7 +87,7 @@ export class StageRenderer {
   const dpr=game.renderDpr??Math.min(2.5,globalThis.devicePixelRatio||1),atlasKey=[lw.toFixed(2),nh.toFixed(2),nw.toFixed(2),style,settings.colorTheme,settings.upscroll,settings.noteBorder,dpr].join("|");
   if(atlasKey!==this.atlasKey){this.atlas=new SpriteAtlas(g,settings,dpr);this.atlasKey=atlasKey;for(let i=0;i<k;i++){this.atlas.get(i,"tap");if(game.player.lanes[i].some(n=>n.end>n.t))this.atlas.get(i,"tail")}}else this.atlas.g=g;
   ctx.clearRect(0,0,w,h);ctx.fillStyle=rgba("#080a10",settings.stageOpacity??.82);ctx.fillRect(0,0,w,h);
-  const speed=g.pixelsPerChartMs(game.rate),offset=Number(settings.noteOffset)||0,pos=game.scroll.position(t),opacity=clamp(settings.receptorOpacity??1,0,1);
+  const speed=g.pixelsPerChartMs(),offset=Number(settings.noteOffset)||0,pos=game.scroll.position(t),opacity=clamp(settings.receptorOpacity??1,0,1);
   const receptorOn=settings.receptorLighting!==false;
   const beamKey=[hit,dir,playHeight,settings.colorTheme,dpr].join("|");
   if(!reduced&&receptorOn&&(this.beamKey!==beamKey||this.beamContext!==ctx)){

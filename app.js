@@ -2,8 +2,8 @@ import {normalizeTraining,BpmLadder,composeTraining,isolateTraining,WeaknessTrac
 import {CanvasSurface,FrameBudget} from "./performance.js?v=44";
 import {defaults,keyModes,parseOsu,beatAt} from "./upstream.js?v=44";
 import {PracticePlayer,PlaybackClock,createScrollMap,JUDGE_COLORS} from "./player-core.js?v=44";
-import {StageRenderer,paintPreview,laneColor} from "./stage-renderer.js?v=44";
-import {layoutStage,desiredStageWidth} from "./playfield-layout.js?v=44";
+import {StageRenderer,paintPreview,laneColor} from "./stage-renderer.js?v=45";
+import {layoutStage,desiredStageWidth} from "./playfield-layout.js?v=45";
 import {BeatGrid,ClickTrack,normalizeMetronome,tapBpm} from "./metronome.js?v=44";
 import {patterns,generate,analyze,isolate,unzip} from "./engine.js?v=44";
 import {cleanRange,snapTime,cropNotes,expandHoldBoundaries,zoomWindow,panWindow,chartTempo,rateForBpm,cropStats,chartIdentity,RepetitionTracker,notesInRange} from "./cropper.js?v=44";

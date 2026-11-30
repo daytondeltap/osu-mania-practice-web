@@ -54,3 +54,6 @@ Open **Training tools** from Patterns or Beatmap Cropper. Six deterministic prac
 - **Pattern editor:** tappable, keyboard-navigable grid, taps and variable-length holds, repeats, local draft, example fill and undo. Chain, endurance, isolation and editor sessions include Watch mode.
 
 All modes use the same judgement, rendering, metronome and input path as normal practice. No AI or external services.
+
+### 0.5.1 — Practice speed correction
+Playback percentage now scales the song clock and on-screen note movement together. Note spacing stays unchanged at a fixed chart time; the separate scroll speed setting still controls visual spacing. Works with constant scroll and beatmap SV.
