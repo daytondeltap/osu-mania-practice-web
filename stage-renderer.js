@@ -1,5 +1,5 @@
-import {JUDGE_COLORS,JUDGEMENTS} from "./player-core.js?v=42";
-import {layoutStage,arrowAngle} from "./playfield-layout.js?v=42";
+import {JUDGE_COLORS,JUDGEMENTS} from "./player-core.js?v=43";
+import {layoutStage,arrowAngle} from "./playfield-layout.js?v=43";
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 const palettes={classic:["#f0f3fa","#81b0ee","#81b0ee","#f0f3fa"],cool:["#87aaf9","#81e1db","#a0e0f7","#a49bf6"],mono:["#dce5f4","#dce5f4","#dce5f4","#dce5f4"],rose:["#e6e5fd","#de9ed9","#de9ed9","#e6e5fd"]};
 export function laneColor(i,k,theme="classic"){
@@ -77,18 +77,23 @@ export function paintPreview(ctx,w,h,chart,notes,start,end,settings){
 }
 export class StageRenderer {
  constructor(keys){
-  this.keys=keys;this.lanes=Array.from({length:keys},()=>({glow:0,scale:1,hit:0,pressed:false}));this.judgement=null;this.comboAt=0;this.lastFrame=0;this.atlas=null;this.atlasKey="";this.positions=new WeakMap();
+  this.keys=keys;this.lanes=Array.from({length:keys},()=>({glow:0,scale:1,hit:0,pressed:false}));this.judgement=null;this.comboAt=0;this.lastFrame=0;this.atlas=null;this.atlasKey="";this.positions=new WeakMap();this.beams=[];this.beamKey="";
  }
  pulse(lane,grade,now){const l=this.lanes[lane];if(l){l.hit=grade?1:.28;l.hitColor=JUDGE_COLORS[grade]}this.comboAt=now}
  judgment(ev,now){this.pulse(ev.lane,ev.grade,now);this.judgement={...ev,now}}
  draw(ctx,w,h,game,settings,t,frame,keyLabel){
   const g=layoutStage(w,h,this.keys,settings),{keys:k,laneWidth:lw,stride,hit,dir,deck,playHeight,style,noteHeight:nh,noteWidth:nw}=g;
   const reduced=settings.reducedMotion||settings.performanceMode,dt=clamp(frame-(this.lastFrame||frame),1,50);this.lastFrame=frame;
-  const dpr=Math.min(2.5,globalThis.devicePixelRatio||1),atlasKey=[lw.toFixed(2),nh.toFixed(2),nw.toFixed(2),style,settings.colorTheme,settings.upscroll,settings.noteBorder,dpr].join("|");
-  if(atlasKey!==this.atlasKey){this.atlas=new SpriteAtlas(g,settings,dpr);this.atlasKey=atlasKey;}else this.atlas.g=g;
+  const dpr=game.renderDpr??Math.min(2.5,globalThis.devicePixelRatio||1),atlasKey=[lw.toFixed(2),nh.toFixed(2),nw.toFixed(2),style,settings.colorTheme,settings.upscroll,settings.noteBorder,dpr].join("|");
+  if(atlasKey!==this.atlasKey){this.atlas=new SpriteAtlas(g,settings,dpr);this.atlasKey=atlasKey;for(let i=0;i<k;i++){this.atlas.get(i,"tap");if(game.player.lanes[i].some(n=>n.end>n.t))this.atlas.get(i,"tail")}}else this.atlas.g=g;
   ctx.clearRect(0,0,w,h);ctx.fillStyle=rgba("#080a10",settings.stageOpacity??.82);ctx.fillRect(0,0,w,h);
   const speed=g.pixelsPerChartMs(game.rate),offset=Number(settings.noteOffset)||0,pos=game.scroll.position(t),opacity=clamp(settings.receptorOpacity??1,0,1);
   const receptorOn=settings.receptorLighting!==false;
+  const beamKey=[hit,dir,playHeight,settings.colorTheme,dpr].join("|");
+  if(!reduced&&receptorOn&&(this.beamKey!==beamKey||this.beamContext!==ctx)){
+   this.beamKey=beamKey;this.beamContext=ctx;
+   this.beams=Array.from({length:k},(_,i)=>{const color=laneColor(i,k,settings.colorTheme),beam=ctx.createLinearGradient(0,hit,0,hit+dir*playHeight*.35);beam.addColorStop(0,rgba(color,.48));beam.addColorStop(.45,rgba(color,.13));beam.addColorStop(1,rgba(color,0));return beam});
+  }
   for(let i=0;i<k;i++){
    const x=i*stride,a=this.lanes[i],color=laneColor(i,k,settings.colorTheme),pressed=game.player.isPressed(i);
    a.glow=pressed?1:a.glow*Math.exp(-dt/(reduced?8:105));
@@ -97,7 +102,7 @@ export class StageRenderer {
    ctx.fillStyle=rgba(i%2?"#11151e":"#0d1018",settings.stageOpacity??.82);ctx.fillRect(x,0,lw,h);
    if(settings.showStageSides!==false){ctx.fillStyle="#242b38";ctx.fillRect(x,0,1,h)}
    if(receptorOn&&a.glow>.01){
-    if(!reduced){const beamLength=playHeight*.35,beam=ctx.createLinearGradient(0,hit,0,hit+dir*beamLength);beam.addColorStop(0,rgba(color,.48*a.glow*opacity));beam.addColorStop(.45,rgba(color,.13*a.glow*opacity));beam.addColorStop(1,rgba(color,0));ctx.fillStyle=beam;ctx.fillRect(x,Math.min(hit,hit+dir*beamLength),lw,beamLength)}
+    if(!reduced){const beamLength=playHeight*.35;ctx.globalAlpha=a.glow*opacity;ctx.fillStyle=this.beams[i];ctx.fillRect(x,Math.min(hit,hit+dir*beamLength),lw,beamLength);ctx.globalAlpha=1}
     else{ctx.fillStyle=rgba(color,.09*a.glow*opacity);ctx.fillRect(x,Math.min(hit,hit+dir*playHeight*.18),lw,playHeight*.18)}
    }
    if(style==="bars"){
@@ -176,9 +181,9 @@ export class StageRenderer {
    ctx.fillStyle="rgba(4,7,12,.85)";ctx.fillRect(cx-half,y-6,half*2,12);
    for(let g=1;g<=5;g++){const extent=half*windows[g]/windows[0];ctx.fillStyle=rgba(JUDGE_COLORS[g],.35);ctx.fillRect(cx-extent,y-3,extent*2,6)}
    ctx.fillStyle="#d6e0f2";ctx.fillRect(cx-1,y-6,2,12);
-   for(const m of game.player.score.recent.slice(-24)){const age=Math.max(0,(t-m.at)/game.rate),alpha=clamp(1-age/2200,0,1);if(!alpha)continue;const x=cx+clamp(m.error*game.rate/windows[0],-1,1)*half;ctx.fillStyle=rgba(JUDGE_COLORS[m.grade],alpha);ctx.fillRect(x-1,y-5,2,10)}
+   for(let i=Math.max(0,game.player.score.recent.length-24);i<game.player.score.recent.length;i++){const m=game.player.score.recent[i];const age=Math.max(0,(t-m.at)/game.rate),alpha=clamp(1-age/2200,0,1);if(!alpha)continue;const x=cx+clamp(m.error*game.rate/windows[0],-1,1)*half;ctx.fillStyle=rgba(JUDGE_COLORS[m.grade],alpha);ctx.fillRect(x-1,y-5,2,10)}
    if(game.player.score.errors.length){const x=cx+clamp(game.player.score.mean*game.rate/windows[0],-1,1)*half;ctx.fillStyle="#eef3ff";ctx.beginPath();ctx.moveTo(x-4,y-9);ctx.lineTo(x+4,y-9);ctx.lineTo(x,y-4);ctx.closePath();ctx.fill()}
   }
-  if(settings.showFpsCounter){ctx.textAlign="left";ctx.font="11px ui-monospace,monospace";ctx.fillStyle="#8b9cb2";ctx.fillText(Math.round(game.fps||60)+" FPS",6,14)}
+  if(settings.showFpsCounter){ctx.textAlign="left";ctx.font="11px ui-monospace,monospace";ctx.fillStyle="#8b9cb2";ctx.fillText(Math.round(game.fps||60)+" FPS"+(game.budget?.p95?" · p95 "+game.budget.p95.toFixed(1)+" ms · "+game.budget.spikes+" spikes":"")+(game.budget?.reduced?" · Auto low":""),6,14)}
  }
 }

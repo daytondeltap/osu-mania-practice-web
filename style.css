@@ -188,3 +188,6 @@ button:disabled{opacity:.45;cursor:not-allowed}
 .rate-preset button.active{background:#3a5274;border-color:#779bd0;color:#e4eeff}
 .crop-top-actions{display:grid;grid-template-columns:1fr auto;gap:7px;margin-bottom:10px}.crop-top-actions button{padding:8px 12px}.tempo-apply{display:flex;flex-wrap:wrap;gap:5px}.metro-actions{display:flex;flex-wrap:wrap;gap:6px}.crop-practice{max-height:calc(100dvh - 88px);overflow:auto;scrollbar-width:thin;scrollbar-color:#40526d transparent}.crop-practice>.sectionhead{position:sticky;top:-16px;background:#1b2029;padding:9px 0;z-index:1}.crop-practice>.crop-top-actions{position:sticky;top:15px;z-index:1;background:#1b2029;padding:4px 0 9px;margin-top:-5px}.crop-caption #fullRange{flex-shrink:0}
 @media(max-width:760px){.crop-practice{max-height:none;overflow:visible}.crop-practice>.sectionhead,.crop-practice>.crop-top-actions{position:static}}
+
+/* Compositor-friendly progress updates; no width-driven layout during play. */
+#gameProgress{width:100%;transform:scaleX(0);transform-origin:left center;transition:none}

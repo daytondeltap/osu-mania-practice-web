@@ -68,7 +68,7 @@ export function createScrollMap(chart,constant=false){
 }
 export class PracticePlayer{
  constructor(notes,keys,{od=5,rate=1,onJudgement}={}){
-  this.rate=rate;this.windows=hitWindows(od,rate);
+  this.rate=rate;this.windows=hitWindows(od,rate);this.nextDeadline=-Infinity;
   this.lanes=Array.from({length:keys},()=>[]);
   this.cursors=Array(keys).fill(0);this.inputTimes=[];this.sources=Array.from({length:keys},()=>new Set());
   this.notes=notes.map((n,i)=>({...n,id:i,head:false,tail:n.end<=n.t,holding:false,broken:false,done:false})).sort((a,b)=>a.t-b.t||a.lane-b.lane);
@@ -78,19 +78,20 @@ export class PracticePlayer{
  isPressed(lane){return !!this.sources[lane]?.size}
  kps(t){const cutoff=t-1000*this.rate;while(this.inputTimes.length&&this.inputTimes[0]<cutoff)this.inputTimes.shift();return this.inputTimes.length}
  current(lane){const a=this.lanes[lane];while(this.cursors[lane]<a.length&&a[this.cursors[lane]].done)this.cursors[lane]++;return a[this.cursors[lane]]}
- _head(n,grade,error,at){if(n.head)return;n.head=true;n.broken=grade===0;n.holding=!n.tail&&this.isPressed(n.lane);this.score.hit(grade,n.lane,error,"head",at);if(n.tail)n.done=true}
- _tail(n,grade,error,at){if(n.tail)return;n.tail=true;n.holding=false;n.done=true;this.score.hit(grade,n.lane,error,"tail",at)}
+ _head(n,grade,error,at){if(n.head)return;this.nextDeadline=-Infinity;n.head=true;n.broken=grade===0;n.holding=!n.tail&&this.isPressed(n.lane);this.score.hit(grade,n.lane,error,"head",at);if(n.tail)n.done=true}
+ _tail(n,grade,error,at){if(n.tail)return;this.nextDeadline=-Infinity;n.tail=true;n.holding=false;n.done=true;this.score.hit(grade,n.lane,error,"tail",at)}
  advance(t){
   // Resolve expired heads/tails chronologically, so scoring/combo is
   // independent of FPS and the order of columns.
+  if(t<=this.nextDeadline)return;
   for(;;){
    let first=null,kind="",deadline=Infinity;
    for(let i=0;i<this.lanes.length;i++){
     const n=this.current(i);if(!n)continue;
     const head=!n.head,d=head?n.t+this.windows[0]:n.end+this.windows[0]*1.5;
-    if(d<t&&d<deadline){first=n;kind=head?"head":"tail";deadline=d}
+    if(d<deadline){first=n;kind=head?"head":"tail";deadline=d}
    }
-   if(!first)break;
+   if(!first||deadline>=t){this.nextDeadline=deadline;break;}
    if(kind==="head")this._head(first,0,null,deadline);else this._tail(first,0,null,deadline);
   }
  }

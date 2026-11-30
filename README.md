@@ -37,3 +37,9 @@ Adapted MIT-licensed numerical mechanics and settings conventions from [HecticKi
 - Set playback to 25–200%, or convert a target BPM at the beginning of the selection into a playback percentage. Original BPM changes remain proportional. A fixed click tempo may be independent of playback.
 - Complete or trim crossing holds, practice isolated lanes or hands, listen to imported song audio, and save named selections locally by chart fingerprint without editing the original map.
 - Single attempts, fixed rep counts, continuous loops, and consecutive-accuracy mastery mode. Adjustable rest and auto-repeat cancellation; per-rep accuracy/speed, session progress, and optional adaptive speed.
+
+### 0.4.1 — Smoother playback
+- Native-refresh gameplay, frame-budget-aware optional effects and device-aware backing resolution. Manual Performance mode forces lightweight rendering.
+- Cached canvas dimensions, note sprites and receptor gradients; stable, throttled HUD nodes and compositor-friendly progress.
+- Deadline-aware judgement queues, no autoplay event allocation for manual sessions, and indexed note-window queries for larger imported maps.
+- Enable Settings → Play → FPS counter for rolling frame-time p95 and spike counts (past 120 frames). These are browser frame intervals, not measured keyboard input latency.

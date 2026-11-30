@@ -1,4 +1,4 @@
-import {BeatGrid} from "./metronome.js?v=42";
+import {BeatGrid} from "./metronome.js?v=43";
 const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
 export function cleanRange(start,end,duration,minSpan=1){
  const d=Math.max(0,Number(duration)||0),a=clamp(Number(start)||0,0,d),b=clamp(Number(end)||0,0,d);
@@ -11,10 +11,25 @@ export function snapTime(chart,t,division=4){
  const nearest=t-phase.t<=next.t-t?phase.t:next.t;
  return clamp(nearest,0,chart.duration);
 }
+// Index immutable chart notes once. Prefix maxima retain holds that started
+// before the viewport, while binary search skips irrelevant early notes.
+const indexes=new WeakMap();
+export function notesInRange(chart,start,end){
+ let index=indexes.get(chart);
+ if(!index||index.notes!==chart.notes){
+  const notes=chart.notes;const ends=new Float64Array(notes.length);
+  let max=-Infinity;for(let i=0;i<notes.length;i++){max=Math.max(max,notes[i].end);ends[i]=max}
+  index={notes,ends};indexes.set(chart,index);
+ }
+ const {notes,ends}=index;let lo=0,hi=notes.length;
+ while(lo<hi){const mid=(lo+hi)>>>1;if(ends[mid]<start)lo=mid+1;else hi=mid}
+ const result=[];for(let i=lo;i<notes.length&&notes[i].t<=end;i++)if(notes[i].end>=start)result.push(notes[i]);
+ return result;
+}
 export function cropNotes(chart,range,mode="all",lane=0,boundary="whole"){
  const [a,b]=range,mid=chart.keys/2;
  const valid=n=>mode==="left"?n.lane<Math.floor(mid):mode==="right"?n.lane>=Math.ceil(mid):mode==="lane"?n.lane===lane:mode==="holds"?n.end>n.t:mode==="taps"?n.end===n.t:true;
- return chart.notes.filter(valid).flatMap(n=>{
+ return notesInRange(chart,a,b).filter(valid).flatMap(n=>{
   if(n.end===n.t)return n.t>=a&&n.t<b?[n]:[];
   if(boundary==="trim")return n.end>a&&n.t<b?[{...n,t:Math.max(a,n.t),end:Math.min(b,n.end),trimmed:n.t<a||n.end>b}]:[];
   return n.t>=a&&n.end<=b?[n]:[];
@@ -24,7 +39,7 @@ export function expandHoldBoundaries(chart,range){
  let [a,b]=range,changed=true;
  while(changed){
   changed=false;
-  for(const n of chart.notes)if(n.end>n.t&&n.end>a&&n.t<b){
+  for(const n of notesInRange(chart,a,b))if(n.end>n.t&&n.end>a&&n.t<b){
    if(n.t<a){a=n.t;changed=true}
    if(n.end>b){b=n.end;changed=true}
   }
@@ -47,7 +62,7 @@ export function rateForBpm(chart,t,bpm){return clamp(bpm/chartTempo(chart,t),.25
 export function cropStats(chart,range,notes){
  const seconds=(range[1]-range[0])/1000;
  const long=notes.filter(n=>n.end>n.t).length;
- const crossing=chart.notes.filter(n=>n.end>n.t&&n.end>range[0]&&n.t<range[1]&&(n.t<range[0]||n.end>range[1])).length;
+ const crossing=notesInRange(chart,...range).filter(n=>n.end>n.t&&n.end>range[0]&&n.t<range[1]&&(n.t<range[0]||n.end>range[1])).length;
  return {count:notes.length,holds:long,crossing,nps:notes.length/Math.max(.001,seconds),duration:seconds,bpm:chartTempo(chart,range[0])};
 }
 export function chartIdentity(c){
