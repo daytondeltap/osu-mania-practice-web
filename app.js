@@ -1,8 +1,10 @@
-import {defaults,keyModes,parseOsu,beatAt} from "./upstream.js?v=31";
-import {PracticePlayer,PlaybackClock,createScrollMap,JUDGE_COLORS} from "./player-core.js?v=31";
-import {StageRenderer,paintPreview,laneColor} from "./stage-renderer.js?v=31";
-import {layoutStage,desiredStageWidth} from "./playfield-layout.js?v=31";
-import {patterns,generate,analyze,isolate,unzip} from "./engine.js?v=31";
+import {defaults,keyModes,parseOsu,beatAt} from "./upstream.js?v=4";
+import {PracticePlayer,PlaybackClock,createScrollMap,JUDGE_COLORS} from "./player-core.js?v=4";
+import {StageRenderer,paintPreview,laneColor} from "./stage-renderer.js?v=4";
+import {layoutStage,desiredStageWidth} from "./playfield-layout.js?v=4";
+import {BeatGrid,ClickTrack,normalizeMetronome,tapBpm} from "./metronome.js?v=4";
+import {patterns,generate,analyze,isolate,unzip} from "./engine.js?v=4";
+import {cleanRange,snapTime,cropNotes,expandHoldBoundaries,zoomWindow,panWindow,chartTempo,rateForBpm,cropStats,chartIdentity,RepetitionTracker} from "./cropper.js?v=4";
 const $=id=>document.getElementById(id), clamp=(x,a,b)=>Math.min(b,Math.max(a,x)), fmt=t=>{let s=Math.max(0,Math.floor(t/1000));return Math.floor(s/60)+":"+String(s%60).padStart(2,"0")}, name=id=>patterns.find(p=>p.id===id)?.name||id;
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const load=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))||d}catch{return d}},save=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch{}};
@@ -31,9 +33,9 @@ function updateStageLayout(){
 const keyLabel=k=>k?.replace(/^Gamepad(\d+)$/,"PAD $1").replace(/^Key/,"").replace("Space","SPACE").replace("Semicolon",";").replace("Comma",",").replace("Period",".")||"—";
 function keysFor(k){return settings.keybinds?.keyModes?.[k-1]||keyModes[k-1]}
 function toast(s){$("toast").textContent=s;$("toast").classList.remove("hidden");clearTimeout(toastTimeout);toastTimeout=setTimeout(()=>$("toast").classList.add("hidden"),3300)}
-function readConfig(){let bpm=clamp(+$("bpm").value||160,50,400),keys=+$("keys").value,bars=+$("bars").value,division=+$("division").value;return {bpm,keys,bars,division}}
+function readConfig(){let bpm=clamp(+$("bpm").value||160,30,400),keys=+$("keys").value,bars=+$("bars").value,division=+$("division").value;return {bpm,keys,bars,division}}
 function makeChart(id=selected){const c=readConfig();return generate(id,c.bpm,c.keys,c.bars,c.division)}
-function showPage(p){page=p;for(const el of document.querySelectorAll(".page"))el.classList.toggle("hidden",el.id!==p);for(const el of document.querySelectorAll("nav button"))el.classList.toggle("active",el.dataset.page===p);if(p==="analyzer")requestAnimationFrame(drawAnalysis);if(p==="progress")renderHistory()}
+function showPage(p){if(p!==page)stopListen();page=p;document.querySelector("main").classList.toggle("crop-active",p==="analyzer");for(const el of document.querySelectorAll(".page"))el.classList.toggle("hidden",el.id!==p);for(const el of document.querySelectorAll("nav button"))el.classList.toggle("active",el.dataset.page===p);if(p==="analyzer")requestAnimationFrame(drawAnalysis);if(p==="progress")renderHistory();syncMetroUI()}
 document.querySelectorAll("[data-page]").forEach(b=>b.onclick=()=>showPage(b.dataset.page));document.querySelectorAll("[data-group]").forEach(b=>b.onclick=()=>{group=b.dataset.group;document.querySelectorAll("[data-group]").forEach(x=>x.classList.toggle("selected",x===b));showPage("library");renderPatterns()});
 function canvasContext(c){
  const rect=c.getBoundingClientRect(),ratio=Math.min(2.5,devicePixelRatio||1);
@@ -59,23 +61,206 @@ function selectPattern(id){
  updateInspector();
 }
 function updateInspector(){const p=patterns.find(x=>x.id===selected),c=makeChart();$("selectedName").textContent=p.name;$("selectedDesc").textContent=p.desc;$("detailsKeys").textContent=c.keys+"K";$("detailsBpm").textContent=readConfig().bpm+" BPM";$("detailsCount").textContent=c.notes.length;preview($("sample"),c,900,3300)}
-function setChart(c,isImport=false){chart=c;segments=analyze(c);range=[Math.max(0,c.notes[0].t-300),c.duration];activeSegment=-1;$("sideTitle").textContent=c.title;$("sideInfo").textContent=c.artist+" · "+c.keys+"K";$("chartTitle").textContent=c.title;$("chartMeta").textContent=c.artist+" · "+c.version+" · "+c.keys+"K · "+c.notes.length+" notes";$("diffWrap").classList.toggle("hidden",!isImport||imported.length<2);$("lane").max=c.keys;$("lane").value=clamp(+$("lane").value,1,c.keys);syncRange();renderSegments();if(page==="analyzer")requestAnimationFrame(drawAnalysis)}
-function syncRange(){$("start").value=(range[0]/1000).toFixed(2);$("end").value=(range[1]/1000).toFixed(2);$("start").max=$("end").max=(chart.duration/1000).toFixed(2)}
-function renderSegments(){$("segments").innerHTML=segments.map((s,i)=>'<button class="segment '+(i===activeSegment?"active":"")+'" data-i="'+i+'"><b>'+fmt(s.start)+' – '+fmt(s.end)+' · '+s.nps.toFixed(1)+' NPS</b><span>'+s.tags.map(name).join(" · ")+'</span></button>').join("");for(const b of $("segments").children)b.onclick=()=>{activeSegment=+b.dataset.i;let s=segments[activeSegment];range=[s.start,s.end];syncRange();renderSegments();drawAnalysis()}}
-function drawAnalysis(){if(!chart||page!=="analyzer")return;const {ctx,w,h}=canvasContext($("timeline")),dur=chart.duration,max=Math.max(1,...segments.map(s=>s.nps));ctx.fillStyle="#141820";ctx.fillRect(0,0,w,h);const bw=w/dur;for(const s of segments){const bx=s.start*bw,ww=Math.max(3,(s.end-s.start)*bw),hh=20+100*s.nps/max;ctx.fillStyle=s.tags.includes("long-notes")?"#b28cce":s.tags.includes("jacks")||s.tags.includes("chordjacks")?"#e1a276":"#6e9fda";ctx.fillRect(bx,h-23-hh,Math.max(1,ww-2),hh)}ctx.fillStyle="#7db5ff35";ctx.fillRect(range[0]*bw,0,(range[1]-range[0])*bw,h);ctx.strokeStyle="#a4ccff";ctx.strokeRect(range[0]*bw,1,(range[1]-range[0])*bw,h-2);ctx.fillStyle="#c2cddb";ctx.font="11px system-ui";for(let i=0;i<=5;i++){const x=i*w/5;ctx.fillText(fmt(dur*i/5),clamp(x,3,w-30),h-5)}$("timelineInfo").textContent=segments.length+" sections · peak "+max.toFixed(1)+" NPS";const n=isolate(chart,...range,$("isolate").value,+$("lane").value-1);preview($("preview"),{...chart,notes:n},range[0],Math.min(range[1],range[0]+7000))}
-let drag=null;function timelineTime(e){let r=$("timeline").getBoundingClientRect();return clamp((e.clientX-r.left)/r.width,0,1)*chart.duration}
-$("timeline").onpointerdown=e=>{drag=timelineTime(e);$("timeline").setPointerCapture(e.pointerId)};$("timeline").onpointermove=e=>{if(drag===null)return;let t=timelineTime(e);range=[Math.min(drag,t),Math.max(drag,t)];syncRange();drawAnalysis()};$("timeline").onpointerup=e=>{if(drag===null)return;let t=timelineTime(e);if(Math.abs(t-drag)<150){let s=segments.find(x=>x.start<=t&&x.end>=t);range=s?[s.start,s.end]:[t,Math.min(chart.duration,t+4000)]}drag=null;syncRange();drawAnalysis()};for(const id of ["start","end","isolate","lane"])$(id).onchange=()=>{range=[clamp(+$("start").value*1000,0,chart.duration),clamp(+$("end").value*1000,0,chart.duration)];if(range[1]<=range[0])range[1]=Math.min(chart.duration,range[0]+1000);syncRange();drawAnalysis()};
-$("search").oninput=renderPatterns;for(const id of ["keys","bpm","bars","division"])$(id).onchange=()=>{renderPatterns();updateInspector();if(!archive&&!imported.length)setChart(makeChart())};$("speed").oninput=()=>{$("speedLabel").textContent=$("speed").value+"%";$("anSpeed").value=$("speed").value};$("inspect").onclick=()=>{clearAudio();setChart(makeChart());showPage("analyzer")};$("quickPlay").onclick=()=>launchPattern(selected);function launchPattern(id,watch=false){clearAudio();setChart(makeChart(id));$("anSpeed").value=$("speed").value;startGame({mode:"all",loop:!watch,rate:+$("speed").value/100,adaptive:!watch&&$("adaptive").checked,metro:$("metro").checked,audio:false,watch})}
+function setChart(c,isImport=false){chart=c;segments=analyze(c);range=[Math.max(0,c.notes[0].t-300),c.duration];activeSegment=-1;$("sideTitle").textContent=c.title;$("sideInfo").textContent=c.artist+" · "+c.keys+"K";$("chartTitle").textContent=c.title;$("chartMeta").textContent=c.artist+" · "+c.version+" · "+c.keys+"K · "+c.notes.length+" notes";$("diffWrap").classList.toggle("hidden",!isImport||imported.length<2);$("lane").max=c.keys;$("lane").value=clamp(+$("lane").value,1,c.keys);resetCrop(c,isImport);renderSegments();if(page==="analyzer")requestAnimationFrame(drawAnalysis);syncMetroUI()}
+let noteView=[0,1000],cropDrag=null,activeBookmark=null,chartId="",lastCropSession=null,cropListen=null;
+const crops=load("mania-lab-crops",{}), timecode=t=>{const ms=Math.max(0,Math.round(t)),m=Math.floor(ms/60000),s=Math.floor(ms/1000)%60;return m+":"+String(s).padStart(2,"0")+"."+String(ms%1000).padStart(3,"0")};
+const cropOptions=()=>({mode:$("isolate").value,lane:+$("lane").value-1,boundary:$("cropHoldEdge").value});
+const currentCropNotes=()=>{const o=cropOptions();return cropNotes(chart,range,o.mode,o.lane,o.boundary)};
+function cropRate(){return clamp(+$("anSpeed").value||100,25,200)/100}
+function setCropRate(rate){
+ stopListen();const n=clamp(Math.round(rate*1000)/10,25,200);
+ $("anSpeed").value=n;$("cropRate").value=n;syncCropDetails();syncMetroUI();
+}
+function syncRange(){
+ $("start").value=(range[0]/1000).toFixed(3);$("end").value=(range[1]/1000).toFixed(3);
+ $("start").max=$("end").max=(chart.duration/1000).toFixed(3);
+ syncCropDetails();syncMetroUI();
+}
+function syncCropDetails(){
+ if(!chart)return;
+ const notes=currentCropNotes(),stats=cropStats(chart,range,notes),rate=cropRate();
+ $("cropRangeLabel").textContent=timecode(range[0])+" – "+timecode(range[1]);
+ $("cropLength").textContent=stats.duration.toFixed(2)+"s";$("cropRateText").textContent=fmtBpm(rate*100)+"%";
+ for(const b of document.querySelectorAll("[data-rate]"))b.classList.toggle("active",+b.dataset.rate===Math.round(rate*100));
+ $("targetBpm").value=Math.round(stats.bpm*rate*10)/10;
+ $("cropTempoInfo").textContent=fmtBpm(stats.bpm)+" original BPM · "+fmtBpm(stats.bpm*rate)+" effective BPM";
+ $("cropSelectionStats").innerHTML='<span><b>'+stats.count+'</b> notes</span><span><b>'+stats.holds+'</b> holds</span><span><b>'+stats.nps.toFixed(1)+'</b> NPS</span><span><b>'+(stats.duration/rate).toFixed(2)+'s</b> at speed</span>'+(stats.crossing?'<span class="edge-warning">'+stats.crossing+' hold'+(stats.crossing===1?"":"s")+' cross selection</span>':'');
+ $("laneWrap").classList.toggle("hidden",$("isolate").value!=="lane");
+ $("playSelected").disabled=!notes.length;$("watchSelected").disabled=!notes.length;
+ $("listenCrop").disabled=!audioUrl;
+ $("repCountWrap").classList.toggle("hidden",["infinite","once"].includes($("repMode").value));
+ $("repAccWrap").classList.toggle("hidden",$("repMode").value!=="mastery");
+}
+function resetCrop(c,isImport){
+ chartId=chartIdentity(c);noteView=[0,Math.min(c.duration,7000)];lastCropSession=null;activeBookmark=null;
+ range=isImport?[0,c.duration]:range;
+ $("cropSource").textContent=isImport?"IMPORTED BEATMAP":"GENERATED DRILL";
+ $("cropRate").value=$("anSpeed").value;renderBookmarks();renderReps();syncRange();
+}
+function fitSelection(){
+ noteView=[...range];if(noteView[1]-noteView[0]<750)noteView=zoomWindow(noteView,(range[0]+range[1])/2,750/Math.max(1,noteView[1]-noteView[0]),chart.duration);
+ drawAnalysis();
+}
+function setCropRange(a,b,{snap=false,fit=false}={}){
+ stopListen();
+ if(snap&&+$("snap").value){a=snapTime(chart,a,+$("snap").value);b=snapTime(chart,b,+$("snap").value)}
+ range=cleanRange(a,b,chart.duration,1);activeSegment=-1;activeBookmark=null;
+ syncRange();if(fit)fitSelection();else drawAnalysis();
+}
+function renderSegments(){
+ $("segments").innerHTML=segments.map((s,i)=>'<button class="segment '+(i===activeSegment?"active":"")+'" data-i="'+i+'"><b>'+timecode(s.start)+' – '+timecode(s.end)+' <span class="nps-pill">'+s.nps.toFixed(1)+' NPS</span></b><span>'+s.tags.map(name).join(" · ")+'</span></button>').join("");
+ for(const b of $("segments").children)b.onclick=()=>{const i=+b.dataset.i,s=segments[i];setCropRange(s.start,s.end,{fit:true});activeSegment=i;renderSegments();renderBookmarks()};
+}
+function drawAnalysis(){
+ if(!chart||page!=="analyzer")return;
+ const {ctx,w,h}=canvasContext($("timeline")),dur=chart.duration,max=Math.max(1,...segments.map(s=>s.nps)),bw=w/dur;
+ ctx.fillStyle="#10151d";ctx.fillRect(0,0,w,h);
+ for(const s of segments){const bx=s.start*bw,ww=Math.max(1,(s.end-s.start)*bw),hh=9+(h-39)*s.nps/max;ctx.fillStyle=s.tags.includes("long-notes")?"#b28cce":s.tags.includes("jacks")||s.tags.includes("chordjacks")?"#d39c75":"#6c97ce";ctx.fillRect(bx,h-23-hh,Math.max(1,ww-1),hh)}
+ ctx.fillStyle="#7db5ff30";ctx.fillRect(range[0]*bw,0,(range[1]-range[0])*bw,h-21);
+ ctx.strokeStyle="#9abfff";ctx.lineWidth=1.5;ctx.strokeRect(range[0]*bw,1,Math.max(1,(range[1]-range[0])*bw),h-22);
+ for(const t of range){const x=t*bw;ctx.fillStyle="#a7c8f8";ctx.fillRect(clamp(x-2,0,w-4),0,4,h-21)}
+ ctx.fillStyle="#9aaecb";ctx.font="11px system-ui";
+ for(let i=0;i<=5;i++){const x=i*w/5;ctx.fillText(fmt(dur*i/5),clamp(x,3,w-30),h-5)}
+ $("timelineInfo").textContent=segments.length+" passages · "+fmt(dur);drawNotePlot();
+}
+function drawNotePlot(){
+ const {ctx,w,h}=canvasContext($("noteCanvas")),start=noteView[0],end=noteView[1],span=Math.max(1,end-start),left=38,top=28,bottom=h-28,k=chart.keys,laneH=(bottom-top)/k,width=Math.max(1,w-left-9);
+ const x=t=>left+(t-start)/span*width,y=l=>top+l*laneH;
+ ctx.fillStyle="#10151e";ctx.fillRect(0,0,w,h);
+ for(let l=0;l<k;l++){ctx.fillStyle=l%2?"#18202d":"#151c27";ctx.fillRect(left,y(l),width,laneH-1);ctx.fillStyle="#9cadc9";ctx.font="600 11px system-ui";ctx.textAlign="center";ctx.fillText(keyLabel(keysFor(k)[l][0]),left/2,y(l)+laneH*.6)}
+ ctx.save();ctx.beginPath();ctx.rect(left,top,width,bottom-top);ctx.clip();
+ ctx.fillStyle="#82b6fc20";ctx.fillRect(x(range[0]),top,Math.max(0,x(range[1])-x(range[0])),bottom-top);
+ // Beat lines with bar accents, adapt grid density to viewport resolution.
+ const grid=new BeatGrid(chart,{mode:"chart",division:1},1,0);let ev=grid.next(start),i=0;
+ while(ev.t<=end&&i++<2500){
+  if((span/width<13)||ev.beat===0){ctx.strokeStyle=ev.beat===0?"#50617b":"#29394b";ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(x(ev.t),top);ctx.lineTo(x(ev.t),bottom);ctx.stroke()}
+  ev=grid.after(ev);
+ }
+ const o=cropOptions();
+ const valid=n=>o.mode==="left"?n.lane<Math.floor(k/2):o.mode==="right"?n.lane>=Math.ceil(k/2):o.mode==="lane"?n.lane===o.lane:o.mode==="holds"?n.end>n.t:o.mode==="taps"?n.end===n.t:true;
+ for(const n of chart.notes){
+  if(n.t>=end)break;if(n.end<start)continue;
+  const inside=n.t>=range[0]&&n.t<range[1]&&n.end<=range[1],active=valid(n),
+  color=laneColor(n.lane,k,settings.colorTheme),cy=y(n.lane)+laneH*.19,nh=laneH*.62,tw=clamp(width/span*24,3,9);
+  const draw=(a,b,alpha)=>{
+   const cx=x(a);ctx.globalAlpha=alpha;
+   if(b>a){ctx.fillStyle=color+"75";ctx.fillRect(cx,cy+nh*.22,Math.max(1,x(b)-cx),nh*.56);ctx.fillStyle=color;ctx.fillRect(x(b)-2,cy,4,nh)}
+   ctx.fillStyle=color;ctx.fillRect(cx-tw/2,cy,tw,nh);ctx.globalAlpha=1;
+  };
+  if(active&&o.boundary==="trim"&&n.end>n.t&&n.end>range[0]&&n.t<range[1]&&!inside){
+   draw(n.t,n.end,.25);draw(Math.max(n.t,range[0]),Math.min(n.end,range[1]),1);
+  }else draw(n.t,n.end,inside&&active?1:.32);
+ }
+ ctx.restore();
+ for(const t of range){if(t<start||t>end)continue;ctx.strokeStyle="#a9caff";ctx.lineWidth=1.5;ctx.beginPath();ctx.moveTo(x(t),top);ctx.lineTo(x(t),bottom);ctx.stroke()}
+ ctx.font="11px system-ui";ctx.textAlign="left";ctx.fillStyle="#93a6c4";for(let i=0;i<=5;i++){const xx=left+i*width/5;ctx.fillText(timecode(start+i*span/5),clamp(xx,1,w-68),17)}
+ $("noteWindowLabel").textContent=timecode(start)+" – "+timecode(end);
+ $("noteZoomLabel").textContent=(chart.duration/span).toFixed(1)+"×";
+ $("notePan").value=chart.duration>span?Math.round(start/(chart.duration-span)*1000):0;
+ $("notePan").disabled=chart.duration<=span+1;
+}
+function ptrTime(e,kind){
+ const r=e.currentTarget.getBoundingClientRect();
+ return kind==="timeline"?clamp((e.clientX-r.left)/r.width,0,1)*chart.duration:noteView[0]+clamp((e.clientX-r.left-38)/Math.max(1,r.width-47),0,1)*(noteView[1]-noteView[0]);
+}
+function bindCropSelection(id,kind){
+ const el=$(id);
+ el.onpointerdown=e=>{if(!chart)return;const t=ptrTime(e,kind),px=e.clientX;cropDrag={kind,t,px,edge:kind==="timeline"&&Math.abs(t-range[0])<chart.duration*7/el.clientWidth?"start":kind==="timeline"&&Math.abs(t-range[1])<chart.duration*7/el.clientWidth?"end":null,original:[...range]};el.setPointerCapture(e.pointerId)};
+ el.onpointermove=e=>{
+  if(cropDrag?.kind===kind){
+   const d=cropDrag,t=ptrTime(e,kind);
+   if(d.edge==="start")setCropRange(Math.min(t,d.original[1]-1),d.original[1],{snap:true});
+   else if(d.edge==="end")setCropRange(d.original[0],Math.max(t,d.original[0]+1),{snap:true});
+   else setCropRange(d.t,t,{snap:true});
+  }else if(kind==="notes"){
+   const r=el.getBoundingClientRect(),t=ptrTime(e,kind),l=Math.floor((e.clientY-r.top-28)/((r.height-56)/chart.keys));
+   const tolerance=Math.max(12,(noteView[1]-noteView[0])/Math.max(1,r.width-47)*7);
+   let best=null,dist=Infinity;for(const n of chart.notes){if(n.t>t+tolerance)break;if(n.lane!==l)continue;const d=n.end>n.t&&t>=n.t&&t<=n.end?0:Math.min(Math.abs(n.t-t),Math.abs(n.end-t));if(d<dist&&d<=tolerance){dist=d;best=n}}
+   $("noteHover").textContent=best?"Lane "+(best.lane+1)+" · "+timecode(best.t)+(best.end>best.t?" → "+timecode(best.end)+" · "+Math.round(best.end-best.t)+"ms hold":" · Tap"):"Cursor "+timecode(t)+" · Drag to select";
+  }
+ };
+ el.onpointerup=e=>{if(cropDrag?.kind!==kind)return;const d=cropDrag;cropDrag=null;if(Math.abs(e.clientX-d.px)<5&&!d.edge){const t=ptrTime(e,kind),s=segments.find(s=>s.start<=t&&t<s.end);if(kind==="timeline"&&s)setCropRange(s.start,s.end,{fit:true});else if(kind==="timeline")setCropRange(t,Math.min(chart.duration,t+2000),{fit:true});else $("noteHover").textContent="Cursor "+timecode(t)}else if(kind==="timeline")fitSelection();renderSegments();renderBookmarks()};
+ el.onpointercancel=()=>{cropDrag=null};
+}
+bindCropSelection("timeline","timeline");bindCropSelection("noteCanvas","notes");
+$("noteCanvas").addEventListener("wheel",e=>{e.preventDefault();const center=ptrTime(e,"notes");noteView=zoomWindow(noteView,center,e.deltaY<0?.7:1.4,chart.duration);drawNotePlot()},{passive:false});
+$("zoomIn").onclick=()=>{noteView=zoomWindow(noteView,(noteView[0]+noteView[1])/2,.5,chart.duration);drawNotePlot()};
+$("zoomOut").onclick=()=>{noteView=zoomWindow(noteView,(noteView[0]+noteView[1])/2,2,chart.duration);drawNotePlot()};
+$("zoomFit").onclick=fitSelection;$("fitCrop").onclick=fitSelection;
+function pan(dir){noteView=panWindow(noteView,dir*(noteView[1]-noteView[0])*.7,chart.duration);drawNotePlot()}
+$("panLeft").onclick=()=>pan(-1);$("panRight").onclick=()=>pan(1);
+$("noteCanvas").addEventListener("keydown",e=>{if(e.key==="ArrowLeft"||e.key==="ArrowRight"){e.preventDefault();pan(e.key==="ArrowLeft"?-1:1)}});
+$("notePan").oninput=()=>{const size=noteView[1]-noteView[0],a=+$("notePan").value/1000*Math.max(0,chart.duration-size);noteView=[a,a+size];drawNotePlot()};
+$("start").onchange=()=>{setCropRange(+$("start").value*1000,range[1],{fit:true});renderSegments();renderBookmarks()};
+$("end").onchange=()=>{setCropRange(range[0],+$("end").value*1000,{fit:true});renderSegments();renderBookmarks()};
+for(const id of ["isolate","lane","cropHoldEdge"])$(id).onchange=()=>{syncCropDetails();drawAnalysis()};
+$("fullRange").onclick=()=>setCropRange(0,chart.duration,{fit:true});
+$("extendHolds").onclick=()=>{const r=expandHoldBoundaries(chart,range);setCropRange(...r,{fit:true});toast("Selection includes complete crossing holds")};
+$("cropRate").oninput=()=>setCropRate(+$("cropRate").value/100);
+$("anSpeed").onchange=()=>setCropRate(cropRate());
+$("targetBpm").onchange=()=>setCropRate(rateForBpm(chart,range[0],+$("targetBpm").value||chartTempo(chart,range[0])));
+$("useMetroTempo").onclick=()=>{
+ const bpm=metroSettings.bpm;setCropRate(rateForBpm(chart,range[0],bpm));saveMetro({mode:"chart",enabled:true});
+ toast("Target tempo: "+fmtBpm(chartTempo(chart,range[0])*cropRate())+" BPM at selection start");
+};
+document.querySelectorAll("[data-rate]").forEach(b=>b.onclick=()=>setCropRate(+b.dataset.rate/100));
+const savedRep=load("mania-lab-repeat",{});
+ for(const [id,value] of [["repMode",savedRep.mode],["repCount",savedRep.target],["repAcc",savedRep.accuracy],["repRest",savedRep.rest]])if(value!==undefined)$(id).value=value;
+ for(const id of ["repMode","repCount","repAcc","repRest"])$(id).onchange=()=>{save("mania-lab-repeat",repConfig());syncCropDetails();if(!lastCropSession)renderReps()};
+$("cropImport").onclick=()=>$("file").click();
+$("cropDrop").ondragover=e=>{e.preventDefault();$("cropDrop").classList.add("drag-over")};
+$("cropDrop").ondragleave=()=>$("cropDrop").classList.remove("drag-over");
+$("cropDrop").ondrop=e=>{e.preventDefault();$("cropDrop").classList.remove("drag-over");if(e.dataTransfer.files[0])importFile(e.dataTransfer.files[0])};
+function renderBookmarks(){
+ const arr=crops[chartId]||[];
+ $("cropList").innerHTML=arr.length?arr.map((b,i)=>'<div class="saved-crop '+(activeBookmark===i?"active":"")+'"><button data-crop="'+i+'"><b>'+esc(b.name)+'</b><small>'+timecode(b.start)+' – '+timecode(b.end)+' · '+fmtBpm(b.rate*100)+'%</small></button><button data-remove="'+i+'" class="small-button" aria-label="Remove saved section">×</button></div>').join(""):'<p class="muted">No saved sections. Select a range and save it for later.</p>';
+ $("cropList").querySelectorAll("[data-crop]").forEach(b=>b.onclick=()=>{const i=+b.dataset.crop,c=arr[i];$("isolate").value=c.mode;$("lane").value=c.lane+1;$("cropHoldEdge").value=c.boundary||"whole";setCropRange(c.start,c.end,{fit:true});setCropRate(c.rate);if(c.repeat){$("repMode").value=c.repeat.mode;$("repCount").value=c.repeat.target;$("repAcc").value=c.repeat.accuracy;$("repRest").value=c.repeat.rest}syncCropDetails();activeBookmark=i;renderBookmarks()});
+ $("cropList").querySelectorAll("[data-remove]").forEach(b=>b.onclick=()=>{arr.splice(+b.dataset.remove,1);activeBookmark=null;save("mania-lab-crops",crops);renderBookmarks()});
+}
+$("saveCrop").onclick=()=>{
+ const arr=crops[chartId]??=[],o=cropOptions();
+ if(!currentCropNotes().length){toast("Select a range containing notes first.");return}
+ const label=$("cropName").value.trim()||"Section "+(arr.length+1);
+ arr.push({name:label.slice(0,80),start:range[0],end:range[1],rate:cropRate(),repeat:repConfig(),...o});$("cropName").value="";
+ if(arr.length>100)arr.shift();activeBookmark=arr.length-1;save("mania-lab-crops",crops);renderBookmarks();toast("Section saved");
+};
+function repConfig(){
+ return {mode:$("repMode").value,target:clamp(+$("repCount").value||5,1,99),accuracy:clamp(+$("repAcc").value||95,50,100),rest:clamp(+$("repRest").value||0,0,30)};
+}
+function renderReps(){
+ const t=lastCropSession;
+ $("repTotal").textContent=t?t.completed+" completed":"0 completed";
+ const target=t?.mode==="infinite"?Math.min(10,Math.max(5,t.completed+1)):Math.min(20,t?.target||repConfig().target);
+ const progress=t?.progress||0;
+ $("repProgress").innerHTML=Array.from({length:target},(_,i)=>'<i class="'+(i<Math.round(progress*target/Math.max(target,t?.target||target))?"done":"")+'"></i>').join("");
+ $("repResults").innerHTML=t?.results.length?t.results.slice(-8).reverse().map(r=>'<div class="rep-result"><span>Rep '+r.index+' <small>'+fmtBpm(r.rate*100)+'%</small></span><b class="'+(r.pass?"good":"")+'">'+r.acc.toFixed(2)+'%</b></div>').join(""):'<p class="muted">Your repetitions will appear here after practice.</p>';
+}
+function stopListen(){if(cropListen){cropListen.audio.pause();clearInterval(cropListen.timer);cropListen=null}$("listenCrop").textContent="Listen"}
+$("listenCrop").onclick=()=>{
+ if(cropListen){stopListen();return}if(!audioUrl)return;
+ const a=new Audio(audioUrl);a.volume=settings.musicVolume;a.playbackRate=cropRate();a.currentTime=range[0]/1000;
+ const end=range[1]/1000;cropListen={audio:a,timer:setInterval(()=>{if(a.currentTime>=end||a.ended)stopListen()},25)};
+ a.play().catch(()=>{stopListen();toast("Unable to play audio.")});$("listenCrop").textContent="Stop listening";
+};
+function launchCrop(watch=false){
+ stopListen();
+ const config=repConfig(),o=cropOptions();
+ startGame({mode:o.mode,boundary:o.boundary,repeat:watch?{mode:"once",target:1,rest:0}:config,loop:!watch&&config.mode!=="once",rate:cropRate(),adaptive:!watch&&$("adaptive").checked,metro:metroSettings.enabled,audio:$("useAudio").checked&&!!audioUrl,watch,crop:true});
+}
+$("playSelected").onclick=()=>launchCrop(false);$("watchSelected").onclick=()=>launchCrop(true);
+
+$("search").oninput=renderPatterns;
+$("bpm").addEventListener("input",syncMetroUI);$("anSpeed").addEventListener("input",syncMetroUI);for(const id of ["keys","bpm","bars","division"])$(id).onchange=()=>{renderPatterns();updateInspector();if(!archive&&!imported.length)setChart(makeChart());save("mania-lab-tempo",{bpm:readConfig().bpm,rate:+$("speed").value});syncMetroUI()};$("speed").oninput=()=>{$("speedLabel").textContent=$("speed").value+"%";$("anSpeed").value=$("speed").value;$("cropRate").value=$("speed").value;save("mania-lab-tempo",{bpm:readConfig().bpm,rate:+$("speed").value});syncMetroUI()};$("inspect").onclick=()=>{clearAudio();setChart(makeChart());showPage("analyzer")};$("quickPlay").onclick=()=>launchPattern(selected);function launchPattern(id,watch=false){clearAudio();setChart(makeChart(id));$("anSpeed").value=$("speed").value;startGame({mode:"all",loop:!watch,rate:+$("speed").value/100,adaptive:!watch&&$("adaptive").checked,metro:$("metro").checked,audio:false,watch})}
 $("watchPattern").onclick=()=>launchPattern(selected,true);
-function clearAudio(){if(audioUrl)URL.revokeObjectURL(audioUrl);audioUrl=null;archive=null;imported=[];$("useAudio").checked=false;$("useAudio").disabled=true}
-$("import").onclick=()=>$("file").click();$("file").onchange=async()=>{let f=$("file").files[0];if(!f)return;try{toast("Reading "+f.name+"…");clearAudio();if(f.name.toLowerCase().endsWith(".osu")){imported=[{chart:parseOsu(await f.text()),path:f.name}]}else{archive=await unzip(await f.arrayBuffer());for(const [path,read] of archive){if(path.toLowerCase().endsWith(".osu"))try{imported.push({chart:parseOsu(new TextDecoder().decode(await read())),path})}catch{}}}if(!imported.length)throw Error("No mania difficulties found.");$("difficulty").innerHTML=imported.map((i,n)=>'<option value="'+n+'">'+esc(i.chart.version||i.chart.title)+' · '+i.chart.keys+'K</option>').join("");await chooseDifficulty(0);showPage("analyzer");toast("Imported "+imported.length+" difficulty"+(imported.length===1?"":"ies"))}catch(e){toast(e.message);console.error(e)}finally{$("file").value=""}};
-async function chooseDifficulty(i){if(audioUrl)URL.revokeObjectURL(audioUrl);audioUrl=null;const selected=imported[i];if(!selected)return;setChart(selected.chart,true);if(archive&&selected.chart.audio){const target=selected.chart.audio.toLowerCase();const pair=[...archive].find(([k])=>k.toLowerCase()===target||k.toLowerCase().endsWith("/"+target));if(pair)try{audioUrl=URL.createObjectURL(new Blob([await pair[1]()],{type:target.endsWith(".ogg")?"audio/ogg":target.endsWith(".wav")?"audio/wav":"audio/mpeg"}))}catch{}}$("useAudio").disabled=!audioUrl;if(!audioUrl)$("useAudio").checked=false}
-$("difficulty").onchange=()=>chooseDifficulty(+$("difficulty").value);$("playSelected").onclick=()=>startGame({mode:$("isolate").value,loop:$("loop").checked,rate:clamp(+$("anSpeed").value||100,40,150)/100,adaptive:$("adaptive").checked,metro:$("metro").checked,audio:$("useAudio").checked&&!!audioUrl});
-$("watchSelected").onclick=()=>startGame({mode:$("isolate").value,loop:false,rate:clamp(+$("anSpeed").value||100,40,150)/100,adaptive:false,metro:$("metro").checked,audio:$("useAudio").checked&&!!audioUrl,watch:true});
+function clearAudio(){audioLoadVersion++;stopListen();if(audioUrl)URL.revokeObjectURL(audioUrl);audioUrl=null;archive=null;imported=[];$("useAudio").checked=false;$("useAudio").disabled=true}
+$("import").onclick=()=>$("file").click();$("file").onchange=()=>{const f=$("file").files[0];if(f)importFile(f)};async function importFile(f){if(!f)return;try{toast("Reading "+f.name+"…");clearAudio();if(f.name.toLowerCase().endsWith(".osu")){imported=[{chart:parseOsu(await f.text()),path:f.name}]}else{archive=await unzip(await f.arrayBuffer());for(const [path,read] of archive){if(path.toLowerCase().endsWith(".osu"))try{imported.push({chart:parseOsu(new TextDecoder().decode(await read())),path})}catch{}}}if(!imported.length)throw Error("No mania difficulties found.");$("difficulty").innerHTML=imported.map((i,n)=>'<option value="'+n+'">'+esc(i.chart.version||i.chart.title)+' · '+i.chart.keys+'K</option>').join("");await chooseDifficulty(0);showPage("analyzer");toast("Imported "+imported.length+" difficulty"+(imported.length===1?"":"ies"))}catch(e){toast(e.message);console.error(e)}finally{$("file").value=""}}
+let audioLoadVersion=0;
+async function chooseDifficulty(i){const revision=++audioLoadVersion;stopListen();if(audioUrl)URL.revokeObjectURL(audioUrl);audioUrl=null;const selected=imported[i];if(!selected)return;setChart(selected.chart,true);if(archive&&selected.chart.audio){const target=selected.chart.audio.toLowerCase();const pair=[...archive].find(([k])=>k.toLowerCase()===target||k.toLowerCase().endsWith("/"+target));if(pair)try{const bytes=await pair[1]();if(revision!==audioLoadVersion)return;audioUrl=URL.createObjectURL(new Blob([bytes],{type:target.endsWith(".ogg")?"audio/ogg":target.endsWith(".wav")?"audio/wav":"audio/mpeg"}))}catch{}}$("useAudio").disabled=!audioUrl;if(!audioUrl)$("useAudio").checked=false;else $("useAudio").checked=true;syncCropDetails()}
+$("difficulty").onchange=()=>chooseDifficulty(+$("difficulty").value);
 function writeSettings(){
  save("mania-lab-settings",settings);
  updateStageLayout();updateSettingsPreviewInfo();
- if(page==="library"){renderPatterns();updateInspector()}else drawAnalysis();
+ if(page==="library"){renderPatterns();updateInspector()}else drawAnalysis();syncMetroUI();
 }
 let settingsTab="play",bindMode=4,bindCleanup=null;
 function cleanBinding(){if(bindCleanup){bindCleanup();bindCleanup=null}}
@@ -178,23 +363,172 @@ function drawSettingsPreview(frame){
 }
 
 
-function beep(freq=780,volume=settings.sfxVolume*.075,duration=.045){try{if(volume<=0)return;ctxAudio ||= new AudioContext();if(ctxAudio.state==="suspended")ctxAudio.resume().catch(()=>{});const osc=ctxAudio.createOscillator(),gain=ctxAudio.createGain(),now=ctxAudio.currentTime;osc.type="sine";osc.frequency.setValueAtTime(freq,now);gain.gain.setValueAtTime(Math.max(.001,volume),now);gain.gain.exponentialRampToValueAtTime(.001,now+duration);osc.connect(gain);gain.connect(ctxAudio.destination);osc.start(now);osc.stop(now+duration+.005)}catch{}}
+function unlockAudio(){
+ try{ctxAudio ||= new AudioContext();if(ctxAudio.state==="suspended")ctxAudio.resume().catch(()=>{});return ctxAudio}catch{return null}
+}
+function beep(freq=780,volume=settings.sfxVolume*.075,duration=.045){try{if(volume<=0||!unlockAudio())return;const osc=ctxAudio.createOscillator(),gain=ctxAudio.createGain(),now=ctxAudio.currentTime;osc.type="sine";osc.frequency.setValueAtTime(freq,now);gain.gain.setValueAtTime(Math.max(.001,volume),now);gain.gain.exponentialRampToValueAtTime(.001,now+duration);osc.connect(gain);gain.connect(ctxAudio.destination);osc.start(now);osc.stop(now+duration+.005)}catch{}}
+let metroSettings=normalizeMetronome(load("mania-lab-metronome",{})),metroTestTrack=null,metroTestFrame=0,metroTaps=[];
+const fmtBpm=value=>Number.isInteger(Math.round(value*10)/10)?String(Math.round(value)):String(Math.round(value*10)/10);
+function tempoContext(){
+ if(game)return {chart:game.chart,rate:game.rate,t:game.clock?now():game.range[0],anchor:game.source[0]?.t??game.range[0]};
+ if(page==="library"){
+  const config=readConfig(),rate=(+$("speed").value||100)/100;
+  return {chart:{timing:[{t:1000,beatLength:60000/config.bpm,meter:4,uninherited:true}]},rate,t:1000,anchor:1000};
+ }
+ return {chart,rate:cropRate(),t:range[0]||0,anchor:chart?.notes[0]?.t??range[0]};
+}
+function currentMetroTempo(){
+ const c=tempoContext(),grid=new BeatGrid(c.chart,metroSettings,c.rate,c.anchor);
+ return {bpm:grid.bpmAt(c.t),meter:grid.phase(c.t).meter,chartBpm:new BeatGrid(c.chart,{...metroSettings,mode:"chart"},c.rate,c.anchor).bpmAt(c.t)};
+}
+function syncMetroUI(){
+ const {bpm,chartBpm}=currentMetroTempo(),label=fmtBpm(bpm);
+ $("metro").checked=metroSettings.enabled;
+ $("metroLibrary").setAttribute("aria-checked",String(metroSettings.enabled));
+ $("metroSummary").textContent=metroSettings.enabled?label+" BPM · "+(metroSettings.mode==="chart"?"Follow drill":"Fixed tempo"):(metroSettings.mode==="chart"?"Follow drill":"Fixed "+label+" BPM")+" · Off";
+ $("drillTempo").textContent=fmtBpm(chartBpm)+" BPM actual";
+ if($("metroDialog").open)updateMetroReadout();
+ if(game){game.config.metro=metroSettings.enabled;syncGameMetroLabel(bpm)}
+}
+function saveMetro(change){
+ metroSettings=normalizeMetronome({...metroSettings,...change});save("mania-lab-metronome",metroSettings);
+ syncMetroUI();
+ if($("metroDialog").open)syncMetroDialog();
+ if(metroTestTrack)startMetroTest();
+ if(game&&!game.finished&&!game.clock.paused){stopGameMetro();startGameMetro()}
+}
+function syncGameMetroLabel(bpm){
+ const label=metroSettings.enabled?"Metro "+fmtBpm(bpm):"Metro off";
+ if($("gameMetroLabel").textContent!==label)$("gameMetroLabel").textContent=label;
+ $("gameMetro").classList.toggle("active",metroSettings.enabled);
+}
+function stopGameMetro(){
+ if(!game)return;
+ game.metroTrack?.stop();game.metroTrack=null;
+ $("gameMetroPulse").classList.remove("flash","accent");
+}
+function startGameMetro(){
+ if(!game)return;
+ stopGameMetro();
+ const g=game,anchor=g.source[0]?.t??g.range[0];
+ g.metroGrid=new BeatGrid(g.chart,metroSettings,g.rate,anchor);
+ syncGameMetroLabel(g.metroGrid.bpmAt(now()));
+ if(!metroSettings.enabled||g.finished||g.clock.paused)return;
+ const ctx=unlockAudio();
+ if(!ctx)return;
+ g.metroTrack=new ClickTrack(ctx,g.metroGrid,()=>g.clock.time(performance.now()),{limit:g.range[1],volume:metroSettings.volume});
+ g.metroTrack.start();
+}
+function updateGameMetro(t){
+ if(!game)return;
+ const grid=game.metroGrid;
+ if(!grid)return;
+ const p=grid.phase(t);
+ syncGameMetroLabel(p.bpm);
+ const lit=metroSettings.enabled&&!game.finished&&!game.clock.paused&&t<=game.range[1]&&p.elapsed<85;
+ $("gameMetroPulse").classList.toggle("flash",lit);
+ $("gameMetroPulse").classList.toggle("accent",lit&&p.accent);
+}
+function buildMetroDots(meter){
+ const count=Math.min(12,meter);
+ if($("metroBeatDots").children.length!==count)$("metroBeatDots").innerHTML=Array.from({length:count},(_,i)=>'<i class="beat-dot '+(i===0?"downbeat":"")+'"></i>').join("");
+}
+function updateMetroReadout(){
+ const {bpm,meter,chartBpm}=currentMetroTempo();
+ $("metroEffective").textContent=fmtBpm(bpm);
+ $("metroDisplayMode").textContent=metroSettings.mode==="chart"?"FOLLOW CHART":"FIXED TEMPO";
+ $("metroEffectiveHint").textContent=metroSettings.mode==="chart"?"Actual tempo at current playback rate":"Independent of drill speed ("+fmtBpm(chartBpm)+" BPM)";
+ buildMetroDots(meter);
+}
+function syncMetroDialog(){
+ $("metroEnabled").checked=metroSettings.enabled;$("metroSource").value=metroSettings.mode;$("metroBpm").value=metroSettings.bpm;
+ $("metroDivision").value=metroSettings.division;$("metroBeats").value=metroSettings.beats;$("metroAccent").checked=metroSettings.accent;
+ $("metroVolume").value=Math.round(metroSettings.volume*100);$("metroVolumeValue").value=Math.round(metroSettings.volume*100)+"%";
+ $("metroBeats").disabled=metroSettings.mode==="chart";
+ $("metroSetDrill").disabled=!!game||page==="progress";$("metroSetDrill").textContent=page==="analyzer"?"Use custom BPM for selection":"Use custom BPM for drill";
+ updateMetroReadout();
+}
+function openMetro(){
+ if(game&&!game.finished&&!game.clock.paused)pauseGame();
+ if(game?.finished){clearTimeout(game.loopTimer);game.nextAttemptAt=null;}
+ metroTaps=[];$("metroTapHint").textContent="Tap repeatedly to measure a tempo.";
+ syncMetroDialog();
+ if(!$("metroDialog").open)$("metroDialog").showModal();
+}
+function stopMetroTest(){
+ metroTestTrack?.stop();metroTestTrack=null;cancelAnimationFrame(metroTestFrame);metroTestFrame=0;
+ $("metroTest").textContent="Test sound";$("metroTest").classList.remove("active");
+ $("metroTestState").textContent="Preview stopped";
+ for(const d of $("metroBeatDots").children)d.classList.remove("lit","accent");
+}
+function startMetroTest(){
+ stopMetroTest();
+ const ctx=unlockAudio();if(!ctx){$("metroTestState").textContent="Audio unavailable";return}
+ const {bpm,meter}=currentMetroTempo(),start=performance.now(),
+ grid=new BeatGrid(null,{...metroSettings,mode:"fixed",bpm,beats:meter},1,0);
+ // Keep the actual chart tempo's fractional BPM rather than rounding to the
+ // fixed BPM input, and keep time signatures larger than seven when previewing.
+ grid.points[0].length=60000/bpm;grid.points[0].meter=meter;
+ metroTestTrack=new ClickTrack(ctx,grid,()=>performance.now()-start);
+ metroTestTrack.start();$("metroTest").textContent="Stop test";$("metroTest").classList.add("active");$("metroTestState").textContent="Playing preview";
+ const frame=()=>{
+  if(!metroTestTrack||!$("metroDialog").open){stopMetroTest();return}
+  const p=grid.phase(performance.now()-start);buildMetroDots(meter);
+  for(let i=0;i<$("metroBeatDots").children.length;i++){
+   const dot=$("metroBeatDots").children[i],lit=i===p.beat&&p.elapsed<110;
+   dot.classList.toggle("lit",lit);dot.classList.toggle("accent",lit&&p.accent);
+  }
+  metroTestFrame=requestAnimationFrame(frame);
+ };metroTestFrame=requestAnimationFrame(frame);
+}
+$("metroLibrary").onclick=()=>saveMetro({enabled:!metroSettings.enabled});
+$("metro").onchange=e=>saveMetro({enabled:e.target.checked});
+$("metroSettings").onclick=openMetro;$("metroAnalyzer").onclick=openMetro;$("gameMetro").onclick=openMetro;$("overlayMetro").onclick=openMetro;
+$("metroDialog").addEventListener("close",stopMetroTest);
+$("metroEnabled").onchange=e=>saveMetro({enabled:e.target.checked});
+$("metroSource").onchange=e=>saveMetro({mode:e.target.value});
+$("metroBpm").onchange=e=>saveMetro({bpm:+e.target.value||metroSettings.bpm,mode:"fixed"});
+$("metroMinus").onclick=()=>saveMetro({bpm:metroSettings.bpm-1,mode:"fixed"});
+$("metroPlus").onclick=()=>saveMetro({bpm:metroSettings.bpm+1,mode:"fixed"});
+$("metroTap").onclick=()=>{
+ const t=performance.now();
+ if(metroTaps.length&&t-metroTaps.at(-1)>2600)metroTaps=[];
+ metroTaps.push(t);metroTaps=metroTaps.slice(-6);
+ const bpm=tapBpm(metroTaps);
+ if(bpm){saveMetro({bpm,mode:"fixed"});$("metroTapHint").textContent=bpm+" BPM measured · "+metroTaps.length+" taps"}
+ else $("metroTapHint").textContent="Keep tapping the beat…";
+};
+$("metroSetDrill").onclick=()=>{
+ if(game||page==="progress")return;
+ if(page==="analyzer"){setCropRate(rateForBpm(chart,range[0],metroSettings.bpm));saveMetro({mode:"chart",enabled:true});toast("Selection speed matched to BPM");return}
+ $("bpm").value=metroSettings.bpm;
+ $("bpm").dispatchEvent(new Event("change"));
+ saveMetro({mode:"chart"});toast("Drill tempo set to "+metroSettings.bpm+" BPM");
+};
+$("metroDivision").onchange=e=>saveMetro({division:+e.target.value});
+$("metroBeats").onchange=e=>saveMetro({beats:+e.target.value});
+$("metroAccent").onchange=e=>saveMetro({accent:e.target.checked});
+$("metroVolume").oninput=e=>$("metroVolumeValue").value=e.target.value+"%";
+$("metroVolume").onchange=e=>saveMetro({volume:+e.target.value/100});
+$("metroTest").onclick=()=>metroTestTrack?stopMetroTest():startMetroTest();
+
 const labels=["MISS","50","100","200","300","320"];
 function startGame(config){
- const n=isolate(chart,...range,config.mode,+$("lane").value-1);
+ const n=config.crop?cropNotes(chart,range,config.mode,+$("lane").value-1,config.boundary):isolate(chart,...range,config.mode,+$("lane").value-1);
  if(!n.length){toast("No notes in this selection.");return}
- if(game)exit();
+ if(game)exit();stopListen();stopMetroTest();
  let source=n.map(x=>({...x}));
- game={config,source,chart,range:[...range],attempt:1,streak:0,rate:config.rate,audio:config.audio&&audioUrl?new Audio(audioUrl):null};
+ game={config,source,chart,range:[...range],attempt:1,streak:0,tracker:new RepetitionTracker(config.repeat||{mode:config.loop?"infinite":"once",accuracy:95}),rate:config.rate,audio:config.audio&&audioUrl?new Audio(audioUrl):null};
+ if(config.crop&&!config.watch){lastCropSession=game.tracker;renderReps()}
  if(game.audio){game.audio.volume=settings.musicVolume;game.audio.preload="auto"}
  $("game").classList.remove("hidden");$("game").classList.toggle("minimal-hud",settings.minimalHud);
  document.body.classList.add("game-active");document.querySelector("main").inert=true;document.querySelector("header").inert=true;
  $("game").focus({preventScroll:true});
  $("gameTitle").textContent=chart.title;$("gameSub").textContent=chart.keys+"K · "+fmt(range[0])+"–"+fmt(range[1])+" · "+(config.watch?"Watch":config.mode==="all"?"Full pattern":config.mode+" isolation");
- resetAttempt();if(config.metro)beep();cancelAnimationFrame(raf);raf=requestAnimationFrame(tick);
+ resetAttempt();cancelAnimationFrame(raf);raf=requestAnimationFrame(tick);
 }
 function resetAttempt(){
- if(!game)return;clearTimeout(game.loopTimer);
+ if(!game)return;clearTimeout(game.loopTimer);game.nextAttemptAt=null;stopGameMetro();
  game.renderer=new StageRenderer(game.chart.keys);
  game.attemptSource=game.source.map(x=>({...x,lane:settings.mods.mirror?game.chart.keys-1-x.lane:x.lane}));
  game.player=new PracticePlayer(game.attemptSource,game.chart.keys,{rate:game.rate,od:settings.mods.odOverride>=0?settings.mods.odOverride:game.chart.od,onJudgement:j=>{
@@ -203,13 +537,13 @@ function resetAttempt(){
  }});
  game.scroll=createScrollMap(game.chart,settings.mods.constantSpeed);
  game.clock=new PlaybackClock(game.range[0]-(settings.countIn||2)*1000*game.rate,game.rate,performance.now());
- game.finished=false;game.nextBeat=game.range[0];game.audioStarted=false;game.audioReady=false;game.lastFrame=0;game.fps=60;game.hudDirty=true;game.lastHud=0;game.lastKps=0;game.gamepadSources=new Set();game.autoIndex=0;
+ game.finished=false;game.audioStarted=false;game.audioReady=false;game.lastFrame=0;game.fps=60;game.hudDirty=true;game.lastHud=0;game.lastKps=0;game.gamepadSources=new Set();game.autoIndex=0;
  game.autoEvents=game.attemptSource.flatMap((n,i)=>[{t:n.t,lane:n.lane,down:true,id:"auto"+i},{t:n.end>n.t?n.end:n.t+Math.min(30,12*game.rate),lane:n.lane,down:false,id:"auto"+i}]).sort((a,b)=>a.t-b.t||Number(a.down)-Number(b.down));
  if(game.audio){try{game.audio.pause();game.audio.playbackRate=game.rate;game.audio.currentTime=Math.max(0,game.clock.start/1000)}catch{}}
  updateStageLayout();
  $("game").classList.toggle("minimal-hud",!!settings.minimalHud);
- $("gameOverlay").classList.add("hidden");$("gamePause").textContent="Pause";$("gameRate").textContent=Math.round(game.rate*100)+"%";$("attempt").textContent=game.attempt;$("gameMode").textContent=game.config.watch?"WATCH":game.config.audio?"MUSIC":"SILENT DRILL";
- updateHud();
+ $("gameOverlay").classList.add("hidden");$("gamePause").textContent="Pause";$("gameRate").textContent=Math.round(game.rate*100)+"%";$("attempt").textContent=game.attempt;$("gameRepProgress").textContent=game.config.crop&&!game.config.watch?"Reps "+game.tracker.label:"";$("gameMode").textContent=game.config.watch?"WATCH":game.config.audio?"MUSIC":"SILENT DRILL";
+ startGameMetro();updateHud();
 }
 function eventTime(ev){
  const p=performance.now(),stamp=ev?.timeStamp;
@@ -263,10 +597,7 @@ function tick(frame=performance.now()){
   }
   if(game.audioReady&&!game.audio.paused&&!game.audio.seeking&&game.audio.readyState>=2)game.clock.correct(game.audio.currentTime*1000,frame);
   t=now(frame);
-  if(game.config.metro&&t>=game.nextBeat){
-   if(t-game.nextBeat<180*game.rate)beep();
-   while(game.nextBeat<=t)game.nextBeat+=Math.max(100,beatAt(game.chart,game.nextBeat));
-  }
+
   if(game.config.watch){
    while(game.autoIndex<game.autoEvents.length&&game.autoEvents[game.autoIndex].t<=t){
     const ev=game.autoEvents[game.autoIndex++];if(ev.down)game.player.press(ev.lane,ev.t,ev.id);else game.player.release(ev.lane,ev.t,ev.id);
@@ -276,6 +607,11 @@ function tick(frame=performance.now()){
   if(t>game.range[1]+Math.max(100,game.player.windows[0]*1.6+Math.abs(settings.audioOffset||0)*game.rate))finishAttempt();
  }
  if(!game)return;
+ if(game.finished&&game.nextAttemptAt!==null&&game.nextAttemptAt!==undefined){
+  const remaining=Math.max(0,(game.nextAttemptAt-performance.now())/1000);
+  $("overlayResume").textContent="Next · "+remaining.toFixed(1)+"s";
+ }
+ updateGameMetro(t);
  if(game.hudDirty&&frame-game.lastHud>32)updateHud();
  if(!game.lastKps||frame-game.lastKps>100){$("gameKps").textContent=game.player.kps(t)+" KPS";game.lastKps=frame;}
  const {ctx,w,h}=canvasContext($("gameCanvas"));
@@ -285,55 +621,63 @@ function tick(frame=performance.now()){
  if(game)raf=requestAnimationFrame(tick);
 }
 function finishAttempt(){
- if(game.finished)return;game.finished=true;game.clock.pause(performance.now());game.audio?.pause();game.player.finish(game.range[1]);updateHud();
+ if(game.finished)return;game.finished=true;stopGameMetro();game.clock.pause(performance.now());game.audio?.pause();game.player.finish(game.range[1]);updateHud();
  const s=game.player.score,acc=s.accuracy,rate=game.rate;
+ const autoNext=game.tracker.record({acc,rate,miss:s.counts[0],score:Math.round(s.score)});
+ if(game.config.crop&&!game.config.watch){lastCropSession=game.tracker;renderReps();$("gameRepProgress").textContent="Reps "+game.tracker.label}
  if(!game.config.watch){
   history.unshift({title:game.chart.title,pattern:game.chart.pattern||segments.find(s=>s.start<=game.range[0]&&s.end>=game.range[0])?.tags[0]||"mixed",acc,rate,miss:s.counts[0],avg:s.mean,ur:s.unstableRate,score:Math.round(s.score),count:s.count,date:Date.now()});
   history=history.slice(0,200);save("mania-lab-history",history);
  }
  let hint="";
- if(game.config.adaptive&&!game.config.watch){
+ if(autoNext&&game.config.adaptive&&!game.config.watch){
   game.streak=acc>=97?game.streak+1:0;
-  if(game.streak>=3){game.rate=Math.min(1.5,game.rate+.05);game.streak=0}
-  else if(acc<90)game.rate=Math.max(.4,game.rate-.05);
+  if(game.streak>=3){game.rate=Math.min(game.config.crop?2:1.5,game.rate+.05);game.streak=0}
+  else if(acc<90)game.rate=Math.max(game.config.crop?.25:.4,game.rate-.05);
   if(game.rate!==rate)hint=" · Next rate "+Math.round(game.rate*100)+"%";
  }
+ const rest=game.config.repeat?.rest??2;
  $("overlayTitle").textContent=game.config.watch?"Preview complete":acc.toFixed(2)+"%";
- $("overlayText").textContent=s.counts[0]+" missed · "+s.maxCombo+" max combo"+hint+(game.config.loop?" · Next attempt in 2s":"");
+ $("overlayText").textContent=s.counts[0]+" missed · "+s.maxCombo+" max combo"+hint+(autoNext?" · Next in "+rest+"s":"");
+ $("repOverlay").classList.toggle("hidden",!game.config.crop||game.config.watch);
+ $("repOverlay").textContent=game.tracker.completed+" completed · "+(game.tracker.mode==="mastery"?game.tracker.streak+" / "+game.tracker.target+" consecutive passes":game.tracker.mode==="infinite"?"Continuous loop":game.tracker.completed+" / "+game.tracker.target+" repetitions")+(autoNext?"":" · Session complete");
  $("resultMetrics").innerHTML='<div><span>Score</span><strong>'+Math.round(s.score).toLocaleString("en-US")+'</strong></div><div><span>Timing mean</span><strong>'+(s.errors.length?s.mean.toFixed(1)+" ms":"—")+'</strong></div><div><span>Unstable rate</span><strong>'+(s.errors.length>1?s.unstableRate.toFixed(1):"—")+'</strong></div>';
- $("resultMetrics").classList.remove("hidden");$("overlayResume").textContent="Next attempt";$("gameOverlay").classList.remove("hidden");
- if(game.config.loop){const g=game;game.loopTimer=setTimeout(()=>{if(game===g&&game.finished){game.attempt++;resetAttempt()}},2000)}
+ $("resultMetrics").classList.remove("hidden");$("overlayResume").textContent=autoNext?"Next attempt":"Practice again";$("gameOverlay").classList.remove("hidden");
+ $("stopReps").classList.toggle("hidden",!autoNext);
+ game.nextAttemptAt=null;
+ if(autoNext){const g=game;game.nextAttemptAt=performance.now()+rest*1000;game.loopTimer=setTimeout(()=>{if(game===g&&game.finished){game.attempt++;resetAttempt()}},rest*1000)}
 }
 function pauseGame(){
  if(!game||game.finished)return;
  if(game.clock.paused){
-  game.clock.resume(performance.now());game.player.suspendInputs();game.gamepadSources.clear();
+  game.clock.resume(performance.now());startGameMetro();game.player.suspendInputs();game.gamepadSources.clear();
   if(game.audioStarted&&game.audio){try{game.audio.currentTime=Math.max(0,now()/1000);game.audio.play().catch(()=>{})}catch{}}
   $("gameOverlay").classList.add("hidden");$("gamePause").textContent="Pause";
  }else{
-  game.clock.pause(performance.now());game.audio?.pause();game.player.suspendInputs();game.gamepadSources.clear();
-  $("resultMetrics").classList.add("hidden");$("overlayTitle").textContent="Paused";$("overlayText").textContent="Resume when you're ready."; $("overlayResume").textContent="Resume";$("gameOverlay").classList.remove("hidden");$("gamePause").textContent="Resume";
+  game.clock.pause(performance.now());stopGameMetro();game.audio?.pause();game.player.suspendInputs();game.gamepadSources.clear();
+  $("resultMetrics").classList.add("hidden");$("repOverlay").classList.add("hidden");$("stopReps").classList.add("hidden");$("overlayTitle").textContent="Paused";$("overlayText").textContent="Resume when you're ready."; $("overlayResume").textContent="Resume";$("gameOverlay").classList.remove("hidden");$("gamePause").textContent="Resume";
  }
 }
-function retry(){if(!game)return;clearTimeout(game.loopTimer);game.attempt++;resetAttempt()}
-function exit(){if(!game)return;clearTimeout(game.loopTimer);game.audio?.pause();if(game.fullscreen&&document.fullscreenElement)document.exitFullscreen?.().catch(()=>{});game=null;cancelAnimationFrame(raf);pointers.clear();$("game").classList.add("hidden");$("gameOverlay").classList.add("hidden");
+function retry(){if(!game)return;clearTimeout(game.loopTimer);game.nextAttemptAt=null;if(game.finished&&!game.tracker.shouldContinue()){game.tracker=new RepetitionTracker(game.config.repeat||{mode:game.config.loop?"infinite":"once"});if(game.config.crop){lastCropSession=game.tracker;renderReps()}}game.attempt++;resetAttempt()}
+function exit(){if(!game)return;clearTimeout(game.loopTimer);stopGameMetro();game.audio?.pause();if(game.fullscreen&&document.fullscreenElement)document.exitFullscreen?.().catch(()=>{});game=null;cancelAnimationFrame(raf);pointers.clear();$("game").classList.add("hidden");$("gameOverlay").classList.add("hidden");
  document.body.classList.remove("game-active");document.querySelector("main").inert=false;document.querySelector("header").inert=false;
- if(page==="progress")renderHistory();}
+ if(page==="progress")renderHistory();if(page==="analyzer"){renderReps();syncCropDetails();}}
 $("gamePause").onclick=pauseGame;$("gameRetry").onclick=retry;$("gameClose").onclick=exit;
+$("stopReps").onclick=()=>{if(!game?.finished)return;clearTimeout(game.loopTimer);game.nextAttemptAt=null;$("stopReps").classList.add("hidden");$("overlayResume").textContent="Next attempt";$("overlayText").textContent="Automatic repeat paused · "+game.tracker.completed+" completed"};
 $("overlayResume").onclick=()=>game?.finished?retry():pauseGame();$("overlayRetry").onclick=retry;$("overlayExit").onclick=exit;
 $("gameFullscreen").onclick=()=>{if(document.fullscreenElement)document.exitFullscreen?.().catch(()=>{});else if(game){game.fullscreen=true;document.documentElement.requestFullscreen?.().catch(()=>{})}};
-$("gameSettings").onclick=()=>{if(game&&!game.finished&&!game.clock.paused)pauseGame();if(game?.finished)clearTimeout(game.loopTimer);openSettings("play")};
-$("overlaySettings").onclick=()=>{if(game?.finished)clearTimeout(game.loopTimer);openSettings("play")};
+$("gameSettings").onclick=()=>{if(game&&!game.finished&&!game.clock.paused)pauseGame();if(game?.finished){clearTimeout(game.loopTimer);game.nextAttemptAt=null;}openSettings("play")};
+$("overlaySettings").onclick=()=>{if(game?.finished){clearTimeout(game.loopTimer);game.nextAttemptAt=null;}openSettings("play")};
 document.addEventListener("keydown",e=>{
- if(!game||$("settingsDialog").open)return;
+ if(!game||$("settingsDialog").open||$("metroDialog").open)return;
  if(e.code==="Escape"){e.preventDefault();if(game.finished)exit();else pauseGame();return}
  if(e.code==="F2"){e.preventDefault();retry();return}
  if(e.code==="F3"||e.code==="F4"){e.preventDefault();settings.scrollSpeed=clamp(settings.scrollSpeed+(e.code==="F4"?1:-1),5,40);save("mania-lab-settings",settings);toast("Scroll speed "+settings.scrollSpeed);return}
  const lane=keysFor(game.chart.keys).findIndex(k=>k.includes(e.code));if(lane>=0){e.preventDefault();if(!e.repeat)press(lane,e.code,e)}
 });
 document.addEventListener("keyup",e=>{if(!game)return;let lane=keysFor(game.chart.keys).findIndex(k=>k.includes(e.code));if(lane>=0){e.preventDefault();release(lane,e.code,e)}});
-window.addEventListener("blur",()=>{if(game&&!game.clock.paused&&!game.finished)pauseGame()});
-document.addEventListener("visibilitychange",()=>{if(document.hidden&&game&&!game.clock.paused&&!game.finished)pauseGame()});
+window.addEventListener("blur",()=>{if(game&&!game.clock.paused&&!game.finished)pauseGame();stopListen()});
+document.addEventListener("visibilitychange",()=>{if(document.hidden){if(game&&!game.clock.paused&&!game.finished)pauseGame();stopListen();stopMetroTest()}});
 const pointers=new Map();
 $("gameCanvas").onpointerdown=e=>{
  if(!game)return;const r=e.currentTarget.getBoundingClientRect(),k=game.chart.keys,
@@ -345,7 +689,11 @@ for(const event of ["pointerup","pointercancel","lostpointercapture"])$("gameCan
 function renderHistory(){const avg=history.length?history.reduce((s,x)=>s+x.acc,0)/history.length:0;const by={};for(const x of history){(by[x.pattern]??=[]).push(x.acc)}const weakest=Object.entries(by).map(([k,a])=>[k,a.reduce((s,x)=>s+x,0)/a.length]).sort((a,b)=>a[1]-b[1])[0];$("stats").innerHTML='<div class="card stat"><span>Attempts</span><strong>'+history.length+'</strong></div><div class="card stat"><span>Mean accuracy</span><strong>'+avg.toFixed(2)+'%</strong></div><div class="card stat"><span>Focus area</span><strong>'+esc(weakest?name(weakest[0]):"—")+'</strong></div>';$("history").innerHTML=history.length?history.map(h=>'<div class="historyRow"><div><b>'+esc(h.title)+'</b><br><span>'+Math.round(h.rate*100)+'% speed · '+h.miss+' misses · '+(h.avg||0).toFixed(1)+' ms mean</span></div><strong>'+h.acc.toFixed(2)+'%</strong></div>').join(""):'<p class="muted">Complete a practice attempt to start tracking progress.</p>'}
 $("clearHistory").onclick=()=>{if(confirm("Clear all local practice history?")){history=[];save("mania-lab-history",history);renderHistory()}};
 window.addEventListener("resize",()=>{updateStageLayout();updateSettingsPreviewInfo();if(page==="library"){renderPatterns();updateInspector()}else drawAnalysis()});
-setChart(makeChart());syncLibraryView();renderPatterns();updateInspector();$("useAudio").disabled=true;
+const savedTempo=load("mania-lab-tempo",{});
+if(Number.isFinite(savedTempo.bpm))$("bpm").value=clamp(savedTempo.bpm,30,400);
+if(Number.isFinite(savedTempo.rate))$("speed").value=clamp(savedTempo.rate,40,150);
+$("speedLabel").textContent=$("speed").value+"%";$("anSpeed").value=$("speed").value;
+setChart(makeChart());syncLibraryView();renderPatterns();updateInspector();$("useAudio").disabled=true;syncMetroUI();
 
 
 

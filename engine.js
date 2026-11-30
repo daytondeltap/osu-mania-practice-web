@@ -35,13 +35,14 @@ export const patterns = [
 ["mixed","Mixed technical","Control","Changing patterns and rhythms","0 02 02 1 3h 0 2 2 01 23 012 3 - 1"]
 ].map(([id,name,group,desc,seq])=>({id,name,group,desc,seq}));
 export function generate(id,bpm=160,keys=4,bars=8,division=4){
- const p=patterns.find(x=>x.id===id)||patterns[0],step=60000/bpm/division,seq=p.seq.split(" "),notes=[],start=1000;
+ const p=patterns.find(x=>x.id===id)||patterns[0],step=60000/bpm/division,seq=p.seq.split(" "),notes=[],start=1000,holdUntil=Array(keys).fill(-Infinity);
  for(let i=0;i<bars*4*division;i++){const token=seq[i%seq.length],t=start+i*step;if(token==="-")continue;const used=new Set();
  for(const m of token.matchAll(/([0-3])(h?)/g)){const lane=keys<=4?Math.round(+m[1]*(keys-1)/3):(id==="quadjacks"?Math.round(+m[1]*(keys-1)/3):(+m[1]+Math.floor(i/seq.length))%keys);if(used.has(lane))continue;used.add(lane);
- if(notes.some(n=>n.lane===lane&&n.end>t))continue;
- notes.push({lane,t,end:t+(m[2]?step*(id==="ln-releases"?4+ +m[1]:2.6):0)});}
+ if(holdUntil[lane]>t)continue;
+ const end=t+(m[2]?step*(id==="ln-releases"?4+ +m[1]:2.6):0);
+ notes.push({lane,t,end});holdUntil[lane]=end;}
  }
- const duration=start+bars*4*60000/bpm+500,timing=[{t:0,beatLength:60000/bpm,uninherited:true,sv:1}];
+ const duration=start+bars*4*60000/bpm+500,timing=[{t:start,beatLength:60000/bpm,meter:4,uninherited:true,sv:1}];
  if(id==="sv")for(let t=start,i=0;t<duration;t+=60000/bpm*2,i++)timing.push({t,beatLength:-100,uninherited:false,sv:[.55,1.5,1,2,.75][i%5]});
  return {title:p.name,artist:"Practice drills",version:bpm+" BPM · "+keys+"K",keys,od:5,notes,timing,duration,pattern:id};
 }
@@ -81,5 +82,6 @@ export async function unzip(buffer){
  off+=46+nl+extra+comment;
  }return files;
 }
+
 
 

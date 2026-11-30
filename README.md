@@ -1,4 +1,4 @@
-# ManiaLab — v0.3
+# ManiaLab — v0.4
 
 An independent browser-based mania training tool. [Play on GitHub Pages](https://daytondeltap.github.io/osu-mania-practice-web/).
 
@@ -29,3 +29,11 @@ Run `npm test` on Node.js 20+ (no package installation required).
 ## Credits
 
 Adapted MIT-licensed numerical mechanics and settings conventions from [HecticKiwi/Web-Osu-Mania](https://github.com/HecticKiwi/Web-Osu-Mania), Danny Duong, revision 6735b28ff131586493d7c407b586f9e862c0e096. See LICENSE-upstream.txt. The practice renderer and workbench use independent artwork; no external skin assets or proprietary interface are copied. The static practice runtime is a portable adaptation rather than a bundle of the upstream PixiJS/React game.
+
+## Metronome and Beatmap Cropper (v0.4)
+
+- Configurable Web Audio beat scheduling: follow the chart and its BPM changes, or fix the audible click tempo at 30–400 BPM. Supports quarter, eighth, triplet and sixteenth note subdivisions, accents, tap tempo, click volume, and a test preview. Clicks stop when paused or exiting.
+- Cropper: import local mania maps, play full charts or choose exact start/end times. Drag the overview or note view; zoom, pan, beat-snap and inspect original note timestamps and long-note lengths.
+- Set playback to 25–200%, or convert a target BPM at the beginning of the selection into a playback percentage. Original BPM changes remain proportional. A fixed click tempo may be independent of playback.
+- Complete or trim crossing holds, practice isolated lanes or hands, listen to imported song audio, and save named selections locally by chart fingerprint without editing the original map.
+- Single attempts, fixed rep counts, continuous loops, and consecutive-accuracy mastery mode. Adjustable rest and auto-repeat cancellation; per-rep accuracy/speed, session progress, and optional adaptive speed.
