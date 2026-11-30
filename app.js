@@ -1,10 +1,10 @@
-import {defaults,keyModes,parseOsu,beatAt} from "./upstream.js?v=4";
-import {PracticePlayer,PlaybackClock,createScrollMap,JUDGE_COLORS} from "./player-core.js?v=4";
-import {StageRenderer,paintPreview,laneColor} from "./stage-renderer.js?v=4";
-import {layoutStage,desiredStageWidth} from "./playfield-layout.js?v=4";
-import {BeatGrid,ClickTrack,normalizeMetronome,tapBpm} from "./metronome.js?v=4";
-import {patterns,generate,analyze,isolate,unzip} from "./engine.js?v=4";
-import {cleanRange,snapTime,cropNotes,expandHoldBoundaries,zoomWindow,panWindow,chartTempo,rateForBpm,cropStats,chartIdentity,RepetitionTracker} from "./cropper.js?v=4";
+import {defaults,keyModes,parseOsu,beatAt} from "./upstream.js?v=41";
+import {PracticePlayer,PlaybackClock,createScrollMap,JUDGE_COLORS} from "./player-core.js?v=41";
+import {StageRenderer,paintPreview,laneColor} from "./stage-renderer.js?v=41";
+import {layoutStage,desiredStageWidth} from "./playfield-layout.js?v=41";
+import {BeatGrid,ClickTrack,normalizeMetronome,tapBpm} from "./metronome.js?v=41";
+import {patterns,generate,analyze,isolate,unzip} from "./engine.js?v=41";
+import {cleanRange,snapTime,cropNotes,expandHoldBoundaries,zoomWindow,panWindow,chartTempo,rateForBpm,cropStats,chartIdentity,RepetitionTracker} from "./cropper.js?v=41";
 const $=id=>document.getElementById(id), clamp=(x,a,b)=>Math.min(b,Math.max(a,x)), fmt=t=>{let s=Math.max(0,Math.floor(t/1000));return Math.floor(s/60)+":"+String(s%60).padStart(2,"0")}, name=id=>patterns.find(p=>p.id===id)?.name||id;
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const load=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))||d}catch{return d}},save=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch{}};
@@ -61,7 +61,7 @@ function selectPattern(id){
  updateInspector();
 }
 function updateInspector(){const p=patterns.find(x=>x.id===selected),c=makeChart();$("selectedName").textContent=p.name;$("selectedDesc").textContent=p.desc;$("detailsKeys").textContent=c.keys+"K";$("detailsBpm").textContent=readConfig().bpm+" BPM";$("detailsCount").textContent=c.notes.length;preview($("sample"),c,900,3300)}
-function setChart(c,isImport=false){chart=c;segments=analyze(c);range=[Math.max(0,c.notes[0].t-300),c.duration];activeSegment=-1;$("sideTitle").textContent=c.title;$("sideInfo").textContent=c.artist+" · "+c.keys+"K";$("chartTitle").textContent=c.title;$("chartMeta").textContent=c.artist+" · "+c.version+" · "+c.keys+"K · "+c.notes.length+" notes";$("diffWrap").classList.toggle("hidden",!isImport||imported.length<2);$("lane").max=c.keys;$("lane").value=clamp(+$("lane").value,1,c.keys);resetCrop(c,isImport);renderSegments();if(page==="analyzer")requestAnimationFrame(drawAnalysis);syncMetroUI()}
+function setChart(c,isImport=false){chart=c;segments=analyze(c);range=[Math.max(0,c.notes[0].t-300),c.duration];activeSegment=-1;$("sideTitle").textContent=c.title;$("sideInfo").textContent=c.artist+" · "+c.keys+"K";$("chartTitle").textContent=c.title;$("chartMeta").textContent=c.artist+" · "+c.version+(c.pattern?"":" · "+c.keys+"K")+" · "+c.notes.length+" notes";$("diffWrap").classList.toggle("hidden",!isImport||imported.length<2);$("lane").max=c.keys;$("lane").value=clamp(+$("lane").value,1,c.keys);resetCrop(c,isImport);renderSegments();if(page==="analyzer")requestAnimationFrame(drawAnalysis);syncMetroUI()}
 let noteView=[0,1000],cropDrag=null,activeBookmark=null,chartId="",lastCropSession=null,cropListen=null;
 const crops=load("mania-lab-crops",{}), timecode=t=>{const ms=Math.max(0,Math.round(t)),m=Math.floor(ms/60000),s=Math.floor(ms/1000)%60;return m+":"+String(s).padStart(2,"0")+"."+String(ms%1000).padStart(3,"0")};
 const cropOptions=()=>({mode:$("isolate").value,lane:+$("lane").value-1,boundary:$("cropHoldEdge").value});
@@ -86,7 +86,7 @@ function syncCropDetails(){
  $("cropTempoInfo").textContent=fmtBpm(stats.bpm)+" original BPM · "+fmtBpm(stats.bpm*rate)+" effective BPM";
  $("cropSelectionStats").innerHTML='<span><b>'+stats.count+'</b> notes</span><span><b>'+stats.holds+'</b> holds</span><span><b>'+stats.nps.toFixed(1)+'</b> NPS</span><span><b>'+(stats.duration/rate).toFixed(2)+'s</b> at speed</span>'+(stats.crossing?'<span class="edge-warning">'+stats.crossing+' hold'+(stats.crossing===1?"":"s")+' cross selection</span>':'');
  $("laneWrap").classList.toggle("hidden",$("isolate").value!=="lane");
- $("playSelected").disabled=!notes.length;$("watchSelected").disabled=!notes.length;
+ $("playSelected").disabled=!notes.length;$("watchSelected").disabled=!notes.length;$("cropStartQuick").disabled=!notes.length;$("cropWatchQuick").disabled=!notes.length;
  $("listenCrop").disabled=!audioUrl;
  $("repCountWrap").classList.toggle("hidden",["infinite","once"].includes($("repMode").value));
  $("repAccWrap").classList.toggle("hidden",$("repMode").value!=="mastery");
@@ -186,19 +186,27 @@ bindCropSelection("timeline","timeline");bindCropSelection("noteCanvas","notes")
 $("noteCanvas").addEventListener("wheel",e=>{e.preventDefault();const center=ptrTime(e,"notes");noteView=zoomWindow(noteView,center,e.deltaY<0?.7:1.4,chart.duration);drawNotePlot()},{passive:false});
 $("zoomIn").onclick=()=>{noteView=zoomWindow(noteView,(noteView[0]+noteView[1])/2,.5,chart.duration);drawNotePlot()};
 $("zoomOut").onclick=()=>{noteView=zoomWindow(noteView,(noteView[0]+noteView[1])/2,2,chart.duration);drawNotePlot()};
-$("zoomFit").onclick=fitSelection;$("fitCrop").onclick=fitSelection;
+$("zoomFit").onclick=fitSelection;$("applyRange").onclick=applyRangeFields;
 function pan(dir){noteView=panWindow(noteView,dir*(noteView[1]-noteView[0])*.7,chart.duration);drawNotePlot()}
 $("panLeft").onclick=()=>pan(-1);$("panRight").onclick=()=>pan(1);
 $("noteCanvas").addEventListener("keydown",e=>{if(e.key==="ArrowLeft"||e.key==="ArrowRight"){e.preventDefault();pan(e.key==="ArrowLeft"?-1:1)}});
 $("notePan").oninput=()=>{const size=noteView[1]-noteView[0],a=+$("notePan").value/1000*Math.max(0,chart.duration-size);noteView=[a,a+size];drawNotePlot()};
-$("start").onchange=()=>{setCropRange(+$("start").value*1000,range[1],{fit:true});renderSegments();renderBookmarks()};
-$("end").onchange=()=>{setCropRange(range[0],+$("end").value*1000,{fit:true});renderSegments();renderBookmarks()};
+function applyRangeFields(){
+ const start=Number($("start").value),end=Number($("end").value);
+ if(!Number.isFinite(start)||!Number.isFinite(end))return;
+ setCropRange(start*1000,end*1000,{fit:true});renderSegments();renderBookmarks();
+}
+$("start").onchange=applyRangeFields;$("end").onchange=applyRangeFields;
+for(const id of ["start","end"])$(id).addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();applyRangeFields();e.target.blur()}});
 for(const id of ["isolate","lane","cropHoldEdge"])$(id).onchange=()=>{syncCropDetails();drawAnalysis()};
 $("fullRange").onclick=()=>setCropRange(0,chart.duration,{fit:true});
 $("extendHolds").onclick=()=>{const r=expandHoldBoundaries(chart,range);setCropRange(...r,{fit:true});toast("Selection includes complete crossing holds")};
 $("cropRate").oninput=()=>setCropRate(+$("cropRate").value/100);
 $("anSpeed").onchange=()=>setCropRate(cropRate());
-$("targetBpm").onchange=()=>setCropRate(rateForBpm(chart,range[0],+$("targetBpm").value||chartTempo(chart,range[0])));
+function applyTargetBpm(){const bpm=Number($("targetBpm").value);if(bpm>0)setCropRate(rateForBpm(chart,range[0],bpm))}
+$("targetBpm").onchange=applyTargetBpm;$("applyCropBpm").onclick=applyTargetBpm;
+$("targetBpm").addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();applyTargetBpm();e.target.blur()}});
+$("anSpeed").addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();setCropRate(cropRate());e.target.blur()}});
 $("useMetroTempo").onclick=()=>{
  const bpm=metroSettings.bpm;setCropRate(rateForBpm(chart,range[0],bpm));saveMetro({mode:"chart",enabled:true});
  toast("Target tempo: "+fmtBpm(chartTempo(chart,range[0])*cropRate())+" BPM at selection start");
@@ -243,11 +251,11 @@ $("listenCrop").onclick=()=>{
  a.play().catch(()=>{stopListen();toast("Unable to play audio.")});$("listenCrop").textContent="Stop listening";
 };
 function launchCrop(watch=false){
- stopListen();
+ stopListen();const a=Number($("start").value)*1000,b=Number($("end").value)*1000;if(Math.abs(a-range[0])>1||Math.abs(b-range[1])>1)applyRangeFields();
  const config=repConfig(),o=cropOptions();
  startGame({mode:o.mode,boundary:o.boundary,repeat:watch?{mode:"once",target:1,rest:0}:config,loop:!watch&&config.mode!=="once",rate:cropRate(),adaptive:!watch&&$("adaptive").checked,metro:metroSettings.enabled,audio:$("useAudio").checked&&!!audioUrl,watch,crop:true});
 }
-$("playSelected").onclick=()=>launchCrop(false);$("watchSelected").onclick=()=>launchCrop(true);
+$("playSelected").onclick=$("cropStartQuick").onclick=()=>launchCrop(false);$("watchSelected").onclick=$("cropWatchQuick").onclick=()=>launchCrop(true);
 
 $("search").oninput=renderPatterns;
 $("bpm").addEventListener("input",syncMetroUI);$("anSpeed").addEventListener("input",syncMetroUI);for(const id of ["keys","bpm","bars","division"])$(id).onchange=()=>{renderPatterns();updateInspector();if(!archive&&!imported.length)setChart(makeChart());save("mania-lab-tempo",{bpm:readConfig().bpm,rate:+$("speed").value});syncMetroUI()};$("speed").oninput=()=>{$("speedLabel").textContent=$("speed").value+"%";$("anSpeed").value=$("speed").value;$("cropRate").value=$("speed").value;save("mania-lab-tempo",{bpm:readConfig().bpm,rate:+$("speed").value});syncMetroUI()};$("inspect").onclick=()=>{clearAudio();setChart(makeChart());showPage("analyzer")};$("quickPlay").onclick=()=>launchPattern(selected);function launchPattern(id,watch=false){clearAudio();setChart(makeChart(id));$("anSpeed").value=$("speed").value;startGame({mode:"all",loop:!watch,rate:+$("speed").value/100,adaptive:!watch&&$("adaptive").checked,metro:$("metro").checked,audio:false,watch})}
@@ -487,7 +495,10 @@ $("metroSettings").onclick=openMetro;$("metroAnalyzer").onclick=openMetro;$("gam
 $("metroDialog").addEventListener("close",stopMetroTest);
 $("metroEnabled").onchange=e=>saveMetro({enabled:e.target.checked});
 $("metroSource").onchange=e=>saveMetro({mode:e.target.value});
-$("metroBpm").onchange=e=>saveMetro({bpm:+e.target.value||metroSettings.bpm,mode:"fixed"});
+function applyMetroBpm(){saveMetro({bpm:+$("metroBpm").value||metroSettings.bpm,mode:"fixed"})}
+$("metroBpm").onchange=applyMetroBpm;$("metroApply").onclick=applyMetroBpm;
+$("metroBpm").addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();applyMetroBpm();e.target.blur()}});
+
 $("metroMinus").onclick=()=>saveMetro({bpm:metroSettings.bpm-1,mode:"fixed"});
 $("metroPlus").onclick=()=>saveMetro({bpm:metroSettings.bpm+1,mode:"fixed"});
 $("metroTap").onclick=()=>{
@@ -500,6 +511,7 @@ $("metroTap").onclick=()=>{
 };
 $("metroSetDrill").onclick=()=>{
  if(game||page==="progress")return;
+ metroSettings=normalizeMetronome({...metroSettings,bpm:+$("metroBpm").value||metroSettings.bpm});
  if(page==="analyzer"){setCropRate(rateForBpm(chart,range[0],metroSettings.bpm));saveMetro({mode:"chart",enabled:true});toast("Selection speed matched to BPM");return}
  $("bpm").value=metroSettings.bpm;
  $("bpm").dispatchEvent(new Event("change"));
