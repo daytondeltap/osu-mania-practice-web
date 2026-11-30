@@ -1,13 +1,33 @@
-import {defaults,keyModes,parseOsu,beatAt} from "./upstream.js?v=2";
-import {PracticePlayer,PlaybackClock,createScrollMap,JUDGE_COLORS} from "./player-core.js?v=2";
-import {StageRenderer,paintPreview,laneColor} from "./stage-renderer.js?v=2";
-import {patterns,generate,analyze,isolate,unzip} from "./engine.js?v=2";
+import {defaults,keyModes,parseOsu,beatAt} from "./upstream.js?v=3";
+import {PracticePlayer,PlaybackClock,createScrollMap,JUDGE_COLORS} from "./player-core.js?v=3";
+import {StageRenderer,paintPreview,laneColor} from "./stage-renderer.js?v=3";
+import {layoutStage,desiredStageWidth} from "./playfield-layout.js?v=3";
+import {patterns,generate,analyze,isolate,unzip} from "./engine.js?v=3";
 const $=id=>document.getElementById(id), clamp=(x,a,b)=>Math.min(b,Math.max(a,x)), fmt=t=>{let s=Math.max(0,Math.floor(t/1000));return Math.floor(s/60)+":"+String(s%60).padStart(2,"0")}, name=id=>patterns.find(p=>p.id===id)?.name||id;
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const load=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))||d}catch{return d}},save=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch{}};
 const savedSettings=load("mania-lab-settings",{});
 let settings={...structuredClone(defaults),...savedSettings,mods:{...defaults.mods,...savedSettings.mods},keybinds:{...structuredClone(defaults.keybinds),...savedSettings.keybinds}}, history=load("mania-lab-history",[]), group="All", selected="streams", chart, segments=[], range=[0,0], imported=[], archive=null, audioUrl=null, page="library", game=null, raf=0, ctxAudio=null, activeSegment=-1, toastTimeout;
 if(!Number.isFinite(settings.mods.odOverride))settings.mods.odOverride=-1;
+if(savedSettings.autoLaneWidth===undefined&&savedSettings.laneWidth&&savedSettings.laneWidth!==76)settings.autoLaneWidth=false;
+let libraryView=load("mania-lab-view","grid")==="list"?"list":"grid";
+let filtersVisible=load("mania-lab-filters",true)!==false;
+function syncLibraryView(){
+ $("patternGrid").classList.toggle("list-view",libraryView==="list");
+ $("viewGrid").setAttribute("aria-pressed",String(libraryView==="grid"));
+ $("viewList").setAttribute("aria-pressed",String(libraryView==="list"));
+ document.querySelector("main").classList.toggle("filters-hidden",!filtersVisible);
+ $("filterToggle").setAttribute("aria-expanded",String(filtersVisible));
+}
+$("filterToggle").onclick=()=>{filtersVisible=!filtersVisible;save("mania-lab-filters",filtersVisible);syncLibraryView();requestAnimationFrame(renderPatterns)};
+for(const [id,view] of [["viewGrid","grid"],["viewList","list"]])$(id).onclick=()=>{libraryView=view;save("mania-lab-view",view);syncLibraryView();renderPatterns()};
+function updateStageLayout(){
+ if(!game)return;
+ $("gameCanvas").style.setProperty("--stage-width",Math.round(desiredStageWidth(game.chart.keys,innerWidth,settings))+"px");
+ $("game").classList.toggle("minimal-hud",!!settings.minimalHud);
+ $("gameBody").dataset.align=settings.stageAlignment||"center";
+}
+
 const keyLabel=k=>k?.replace(/^Gamepad(\d+)$/,"PAD $1").replace(/^Key/,"").replace("Space","SPACE").replace("Semicolon",";").replace("Comma",",").replace("Period",".")||"—";
 function keysFor(k){return settings.keybinds?.keyModes?.[k-1]||keyModes[k-1]}
 function toast(s){$("toast").textContent=s;$("toast").classList.remove("hidden");clearTimeout(toastTimeout);toastTimeout=setTimeout(()=>$("toast").classList.add("hidden"),3300)}
@@ -33,7 +53,11 @@ function renderPatterns(){
   b.onclick=()=>selectPattern(b.dataset.id);b.ondblclick=()=>launchPattern(b.dataset.id);
  }
 }
-function selectPattern(id){selected=id;clearAudio();setChart(makeChart(),false);renderPatterns();updateInspector()}
+function selectPattern(id){
+ selected=id;clearAudio();setChart(makeChart(),false);
+ for(const b of $("patternGrid").querySelectorAll(".pattern")){const on=b.dataset.id===id;b.classList.toggle("chosen",on);b.setAttribute("aria-pressed",String(on))}
+ updateInspector();
+}
 function updateInspector(){const p=patterns.find(x=>x.id===selected),c=makeChart();$("selectedName").textContent=p.name;$("selectedDesc").textContent=p.desc;$("detailsKeys").textContent=c.keys+"K";$("detailsBpm").textContent=readConfig().bpm+" BPM";$("detailsCount").textContent=c.notes.length;preview($("sample"),c,900,3300)}
 function setChart(c,isImport=false){chart=c;segments=analyze(c);range=[Math.max(0,c.notes[0].t-300),c.duration];activeSegment=-1;$("sideTitle").textContent=c.title;$("sideInfo").textContent=c.artist+" · "+c.keys+"K";$("chartTitle").textContent=c.title;$("chartMeta").textContent=c.artist+" · "+c.version+" · "+c.keys+"K · "+c.notes.length+" notes";$("diffWrap").classList.toggle("hidden",!isImport||imported.length<2);$("lane").max=c.keys;$("lane").value=clamp(+$("lane").value,1,c.keys);syncRange();renderSegments();if(page==="analyzer")requestAnimationFrame(drawAnalysis)}
 function syncRange(){$("start").value=(range[0]/1000).toFixed(2);$("end").value=(range[1]/1000).toFixed(2);$("start").max=$("end").max=(chart.duration/1000).toFixed(2)}
@@ -50,26 +74,29 @@ $("difficulty").onchange=()=>chooseDifficulty(+$("difficulty").value);$("playSel
 $("watchSelected").onclick=()=>startGame({mode:$("isolate").value,loop:false,rate:clamp(+$("anSpeed").value||100,40,150)/100,adaptive:false,metro:$("metro").checked,audio:$("useAudio").checked&&!!audioUrl,watch:true});
 function writeSettings(){
  save("mania-lab-settings",settings);
- if(game){$("gameCanvas").style.setProperty("--stage-width",Math.round((settings.laneWidth||76)*game.chart.keys+(settings.laneSpacing||0)*(game.chart.keys-1))+"px");$("game").classList.toggle("minimal-hud",!!settings.minimalHud)}
+ updateStageLayout();updateSettingsPreviewInfo();
  if(page==="library"){renderPatterns();updateInspector()}else drawAnalysis();
 }
 let settingsTab="play",bindMode=4,bindCleanup=null;
 function cleanBinding(){if(bindCleanup){bindCleanup();bindCleanup=null}}
 function openSettings(tab="play"){
  settingsTab=tab;bindMode=game?.chart.keys||chart.keys;
- renderSettings();if(!$("settingsDialog").open)$("settingsDialog").showModal();
+ renderSettings();if(!$("settingsDialog").open)$("settingsDialog").showModal();startSettingsPreview();
 }
 const section=(title,body)=>'<section class="setting-section"><h3>'+title+'</h3>'+body+'</section>';
 const control=(key,label,min,max,step=.1)=>'<label class="setting"><span>'+label+'</span><input data-setting="'+key+'" type="number" value="'+settings[key]+'" min="'+min+'" max="'+max+'" step="'+step+'"></label>';
+const slider=(key,label,min,max,step=1,help="")=>'<label class="setting slider-setting"><span>'+label+(help?'<small>'+help+'</small>':'')+'</span><div class="slider-control"><input data-setting="'+key+'" type="range" value="'+settings[key]+'" min="'+min+'" max="'+max+'" step="'+step+'"><output data-readout="'+key+'">'+settings[key]+'</output></div></label>';
 const check=(key,label,help="")=>'<label class="setting"><span>'+label+(help?'<small>'+help+'</small>':'')+'</span><input data-setting="'+key+'" type="checkbox" '+(settings[key]?"checked":"")+'></label>';
 const selectSetting=(key,label,options)=>'<label class="setting"><span>'+label+'</span><select data-setting="'+key+'">'+options.map(([value,label])=>'<option value="'+value+'" '+(settings[key]===value?"selected":"")+'>'+label+'</option>').join("")+'</select></label>';
 function renderSettings(){
  cleanBinding();
  $("settingsTabs").innerHTML=[["play","Gameplay"],["keys","Keybinds"],["mods","Mods & timing"]].map(([id,label])=>'<button type="button" data-stab="'+id+'" class="'+(settingsTab===id?"active":"")+'">'+label+'</button>').join("");
  document.querySelectorAll("[data-stab]").forEach(b=>b.onclick=()=>{settingsTab=b.dataset.stab;renderSettings()});
+ $("settingsPreviewPane").classList.toggle("hidden",settingsTab!=="play");
  if(settingsTab==="play"){
   $("settingsFields").innerHTML=
-  section("Playfield",control("scrollSpeed","Scroll speed",5,40,.5)+control("laneWidth","Lane width (px)",32,104,2)+control("laneSpacing","Lane spacing (px)",0,12,1)+control("noteScale","Note size",.4,1.5,.1)+control("hitPositionOffset","Receptor height",45,240,5)+check("upscroll","Upscroll")+selectSetting("style","Note skin",[["bars","Bars"],["circles","Circles"],["arrows","Arrows"],["diamonds","Diamonds"]])+selectSetting("colorTheme","Lane colors",[["classic","Ice blue"],["cool","Spectrum"],["mono","Monochrome"],["rose","Rose"]]))+
+  section("Playfield",slider("scrollSpeed","Scroll speed",5,40,.5)+check("autoLaneWidth","Automatic lane size","Scale the stage to your screen and key mode")+slider("laneWidthAdjustment","Lane width adjustment",-20,30,1)+slider("laneWidth","Manual lane width (px)",24,160,2)+slider("laneSpacing","Lane spacing (px)",0,12,1)+slider("noteScale","Shape scale",.35,1.25,.05,"Circles, arrows and diamonds")+slider("barHeightScale","Bar thickness",.4,1.6,.05,"Default = 40% of lane width")+slider("noteBorder","Note border (px)",0,5,.5)+slider("hitPositionOffset","Judgement position (px)",45,260,5)+check("upscroll","Upscroll")+selectSetting("style","Note skin",[["bars","Bars"],["circles","Circles"],["arrows","Arrows"],["diamonds","Diamonds"]])+selectSetting("colorTheme","Lane colors",[["classic","Ice blue"],["cool","Spectrum"],["mono","Monochrome"],["rose","Rose"]]))+
+  section("Stage",selectSetting("stageAlignment","Stage alignment",[["left","Left"],["center","Center"],["right","Right"]])+slider("stageOpacity","Stage opacity",.2,1,.05)+slider("receptorOpacity","Target opacity",.1,1,.05)+slider("stageHudPosition","Judgement HUD position",.25,.78,.01)+check("showStageSides","Lane separators"))+
   section("Feedback",check("receptorLighting","Receptor lighting","Illuminate columns on press")+check("showJudgement","Hit judgement")+check("show300g","Show 320 judgement")+check("showKeyLabels","Key labels")+check("showErrorBar","Timing error bar")+check("stageCombo","Combo on playfield")+check("showFpsCounter","FPS counter")+check("minimalHud","Minimal HUD")+check("reducedMotion","Reduced motion","Disable glow and pop effects"))+
   section("Audio",control("musicVolume","Music volume",0,1,.05)+control("sfxVolume","Cue volume",0,1,.05)+check("keySounds","Keypress sounds"));
  }else if(settingsTab==="keys"){
@@ -84,9 +111,16 @@ function renderSettings(){
   $("odOverride").onchange=e=>{settings.mods.odOverride=clamp(+e.target.value,-1,10);writeSettings()};
  }
  $("settingsFields").insertAdjacentHTML("beforeend",'<div class="reset-row"><button class="button" type="button" id="resetSettings">Reset all settings</button></div>');
- document.querySelectorAll("[data-setting]").forEach(el=>el.onchange=()=>{
-  settings[el.dataset.setting]=el.type==="checkbox"?el.checked:el.type==="number"?clamp(Number(el.value)||0,+el.min,+el.max):el.value;
-  writeSettings();});
+ document.querySelectorAll("[data-setting]").forEach(el=>{
+  const apply=()=>{
+   settings[el.dataset.setting]=el.type==="checkbox"?el.checked:["number","range"].includes(el.type)?clamp(Number(el.value)||0,+el.min,+el.max):el.value;
+   const out=document.querySelector('[data-readout="'+el.dataset.setting+'"]');if(out)out.value=el.value;
+   updateStageLayout();updateSettingsPreviewInfo();syncWidthControls();
+  };
+  if(el.type==="range")el.oninput=apply;
+  el.onchange=()=>{apply();writeSettings()};
+ });
+ syncWidthControls();updateSettingsPreviewInfo();
  $("resetSettings").onclick=()=>{cleanBinding();settings=structuredClone(defaults);writeSettings();renderSettings()};
 }
 function captureBinding(button,lane,slot){
@@ -97,6 +131,7 @@ function captureBinding(button,lane,slot){
  const assign=code=>{
   if(stopped)return;
   if(code==="Escape"){cleanBinding();return}
+  if(["F2","F3","F4"].includes(code)){toast("Reserved gameplay shortcut.");cleanBinding();return}
   if(code==="Backspace"&&slot===1)code=null;
   const keys=keysFor(bindMode);
   if(code&&keys.some((pair,i)=>pair.some((v,j)=>v===code&&(i!==lane||j!==slot)))){toast("Already assigned to a different slot.");cleanBinding();return}
@@ -109,7 +144,39 @@ function captureBinding(button,lane,slot){
  const poll=()=>{if(stopped)return;for(const pad of Array.from(navigator.getGamepads?.()||[]))if(pad)for(let i=0;i<pad.buttons.length;i++){const key=pad.index+":"+i;if(!pad.buttons[i].pressed)initial.delete(key);else if(!initial.has(key)){assign("Gamepad"+i);return}}padFrame=requestAnimationFrame(poll)};padFrame=requestAnimationFrame(poll);
 }
 $("settings").onclick=()=>openSettings("play");$("keybinds").onclick=()=>openSettings("keys");$("mods").onclick=()=>openSettings("mods");
-$("settingsDialog").addEventListener("close",cleanBinding);
+$("settingsDialog").addEventListener("close",()=>{cleanBinding();cancelAnimationFrame(settingsPreviewFrame);settingsPreviewFrame=0;settingsPreview=null;});
+function syncWidthControls(){
+ for(const [key,disabled] of [["laneWidth",settings.autoLaneWidth],["laneWidthAdjustment",!settings.autoLaneWidth],["noteScale",settings.style==="bars"],["barHeightScale",settings.style!=="bars"]]){
+  const el=document.querySelector('[data-setting="'+key+'"]');if(el){el.disabled=disabled;el.closest(".setting").classList.toggle("disabled-setting",disabled)}
+ }
+}
+let settingsPreview=null,settingsPreviewFrame=0;
+function updateSettingsPreviewInfo(){
+ if(!$("settingsDialog").open&&settingsTab!=="play")return;
+ const k=game?.chart.keys||chart?.keys||4,reserve=settings.minimalHud?innerWidth*.05:innerWidth>1150?460:innerWidth>930?430:innerWidth>700?300:90,
+ maxStage=Math.max(100,innerWidth-reserve),actual=game?$("gameCanvas").getBoundingClientRect():null,
+ w=actual?.width||Math.min(maxStage,desiredStageWidth(k,innerWidth,settings)),g=layoutStage(w,actual?.height||Math.max(320,innerHeight-108),k,settings);
+ $("previewGeometry").textContent=k+"K · "+Math.round(g.laneWidth)+" px lanes · "+Math.round(g.noteHeight)+" px "+(settings.style==="bars"?"bars":"notes");
+}
+function startSettingsPreview(){if(!settingsPreviewFrame)settingsPreviewFrame=requestAnimationFrame(drawSettingsPreview)}
+function drawSettingsPreview(frame){
+ if(!$("settingsDialog").open){settingsPreviewFrame=0;return}
+ settingsPreviewFrame=requestAnimationFrame(drawSettingsPreview);
+ if(settingsTab!=="play")return;
+ const k=game?.chart.keys||chart?.keys||4;
+ if(!settingsPreview||settingsPreview.keys!==k||frame-settingsPreview.started>7300){
+  const c=generate("mixed",132,k,4,4),notes=c.notes.slice(0,Math.min(c.notes.length,90)),player=new PracticePlayer(notes,k),renderer=new StageRenderer(k),scroll=createScrollMap(c,true);
+  const events=notes.flatMap((n,i)=>[{t:n.t,lane:n.lane,down:true,id:"preview"+i},{t:n.end>n.t?n.end:n.t+18,lane:n.lane,down:false,id:"preview"+i}]).sort((a,b)=>a.t-b.t||Number(a.down)-Number(b.down));
+  settingsPreview={keys:k,started:frame,player,renderer,scroll,range:[0,8000],rate:1,events,index:0,fps:60};
+ }
+ const p=settingsPreview,t=frame-p.started;
+ while(p.index<p.events.length&&p.events[p.index].t<=t){const e=p.events[p.index++];if(e.down)p.player.press(e.lane,e.t,e.id);else p.player.release(e.lane,e.t,e.id)}
+ p.player.advance(t);
+ const {ctx,w,h}=canvasContext($("settingsStage")),scale=Math.min(.7,w/Math.max(1,desiredStageWidth(k,innerWidth,settings)));
+ const previewStyle={...settings,hitPositionOffset:settings.hitPositionOffset*.5,laneSpacing:settings.laneSpacing*scale,noteBorder:settings.noteBorder*scale,showErrorBar:false,stageCombo:false,showJudgement:false,showFpsCounter:false};
+ p.renderer.draw(ctx,w,h,p,previewStyle,t,frame,i=>keyLabel(keysFor(k)[i][0]));
+}
+
 
 function beep(freq=780,volume=settings.sfxVolume*.075,duration=.045){try{if(volume<=0)return;ctxAudio ||= new AudioContext();if(ctxAudio.state==="suspended")ctxAudio.resume().catch(()=>{});const osc=ctxAudio.createOscillator(),gain=ctxAudio.createGain(),now=ctxAudio.currentTime;osc.type="sine";osc.frequency.setValueAtTime(freq,now);gain.gain.setValueAtTime(Math.max(.001,volume),now);gain.gain.exponentialRampToValueAtTime(.001,now+duration);osc.connect(gain);gain.connect(ctxAudio.destination);osc.start(now);osc.stop(now+duration+.005)}catch{}}
 const labels=["MISS","50","100","200","300","320"];
@@ -134,10 +201,10 @@ function resetAttempt(){
  }});
  game.scroll=createScrollMap(game.chart,settings.mods.constantSpeed);
  game.clock=new PlaybackClock(game.range[0]-(settings.countIn||2)*1000*game.rate,game.rate,performance.now());
- game.finished=false;game.nextBeat=game.range[0];game.audioStarted=false;game.audioReady=false;game.lastFrame=0;game.fps=60;game.hudDirty=true;game.lastHud=0;game.gamepadSources=new Set();game.autoIndex=0;
+ game.finished=false;game.nextBeat=game.range[0];game.audioStarted=false;game.audioReady=false;game.lastFrame=0;game.fps=60;game.hudDirty=true;game.lastHud=0;game.lastKps=0;game.gamepadSources=new Set();game.autoIndex=0;
  game.autoEvents=game.attemptSource.flatMap((n,i)=>[{t:n.t,lane:n.lane,down:true,id:"auto"+i},{t:n.end>n.t?n.end:n.t+Math.min(30,12*game.rate),lane:n.lane,down:false,id:"auto"+i}]).sort((a,b)=>a.t-b.t||Number(a.down)-Number(b.down));
  if(game.audio){try{game.audio.pause();game.audio.playbackRate=game.rate;game.audio.currentTime=Math.max(0,game.clock.start/1000)}catch{}}
- $("gameCanvas").style.setProperty("--stage-width",Math.round((settings.laneWidth||76)*game.chart.keys+(settings.laneSpacing||0)*(game.chart.keys-1))+"px");
+ updateStageLayout();
  $("game").classList.toggle("minimal-hud",!!settings.minimalHud);
  $("gameOverlay").classList.add("hidden");$("gamePause").textContent="Pause";$("gameRate").textContent=Math.round(game.rate*100)+"%";$("attempt").textContent=game.attempt;$("gameMode").textContent=game.config.watch?"WATCH":game.config.audio?"MUSIC":"SILENT DRILL";
  updateHud();
@@ -208,6 +275,7 @@ function tick(frame=performance.now()){
  }
  if(!game)return;
  if(game.hudDirty&&frame-game.lastHud>32)updateHud();
+ if(!game.lastKps||frame-game.lastKps>100){$("gameKps").textContent=game.player.kps(t)+" KPS";game.lastKps=frame;}
  const {ctx,w,h}=canvasContext($("gameCanvas"));
  game.renderer.draw(ctx,w,h,game,settings,t,frame,i=>keyLabel(keysFor(game.chart.keys)[i][0]));
  $("gameProgress").style.width=(clamp((t-game.range[0])/(game.range[1]-game.range[0]),0,1)*100)+"%";
@@ -265,15 +333,15 @@ document.addEventListener("visibilitychange",()=>{if(document.hidden&&game&&!gam
 const pointers=new Map();
 $("gameCanvas").onpointerdown=e=>{
  if(!game)return;const r=e.currentTarget.getBoundingClientRect(),k=game.chart.keys,
- spacing=clamp(settings.laneSpacing||0,0,Math.max(0,r.width/k-8)),lw=(r.width-spacing*(k-1))/k,
- lane=clamp(Math.floor((e.clientX-r.left)/(lw+spacing)),0,k-1);
+ lane=layoutStage(r.width,r.height,k,settings).laneAt(e.clientX-r.left);
  pointers.set(e.pointerId,lane);try{e.currentTarget.setPointerCapture(e.pointerId)}catch{}press(lane,"touch"+e.pointerId,e);
 };
 for(const event of ["pointerup","pointercancel","lostpointercapture"])$("gameCanvas").addEventListener(event,e=>{const lane=pointers.get(e.pointerId);if(lane!==undefined)release(lane,"touch"+e.pointerId,e);pointers.delete(e.pointerId)});
 
 function renderHistory(){const avg=history.length?history.reduce((s,x)=>s+x.acc,0)/history.length:0;const by={};for(const x of history){(by[x.pattern]??=[]).push(x.acc)}const weakest=Object.entries(by).map(([k,a])=>[k,a.reduce((s,x)=>s+x,0)/a.length]).sort((a,b)=>a[1]-b[1])[0];$("stats").innerHTML='<div class="card stat"><span>Attempts</span><strong>'+history.length+'</strong></div><div class="card stat"><span>Mean accuracy</span><strong>'+avg.toFixed(2)+'%</strong></div><div class="card stat"><span>Focus area</span><strong>'+esc(weakest?name(weakest[0]):"—")+'</strong></div>';$("history").innerHTML=history.length?history.map(h=>'<div class="historyRow"><div><b>'+esc(h.title)+'</b><br><span>'+Math.round(h.rate*100)+'% speed · '+h.miss+' misses · '+(h.avg||0).toFixed(1)+' ms mean</span></div><strong>'+h.acc.toFixed(2)+'%</strong></div>').join(""):'<p class="muted">Complete a practice attempt to start tracking progress.</p>'}
 $("clearHistory").onclick=()=>{if(confirm("Clear all local practice history?")){history=[];save("mania-lab-history",history);renderHistory()}};
-window.addEventListener("resize",()=>{if(page==="library"){renderPatterns();updateInspector()}else drawAnalysis()});
-setChart(makeChart());renderPatterns();updateInspector();$("useAudio").disabled=true;
+window.addEventListener("resize",()=>{updateStageLayout();updateSettingsPreviewInfo();if(page==="library"){renderPatterns();updateInspector()}else drawAnalysis()});
+setChart(makeChart());syncLibraryView();renderPatterns();updateInspector();$("useAudio").disabled=true;
+
 
 

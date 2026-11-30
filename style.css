@@ -56,3 +56,97 @@ main{grid-template-columns:192px minmax(0,1fr) 264px;min-height:calc(100vh - 60p
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01s!important;transition-duration:.01s!important}}
 
 @media(min-width:931px) and (max-width:1050px){.inspector{grid-column:3;position:sticky;top:60px;height:calc(100vh - 60px);display:block}.sidebar{grid-row:auto}.inspector canvas{height:220px}.inspector .details{margin:16px 0 19px}.inspector p{min-height:36px}}
+
+/* V0.3 — compact practice workspace, independent from the reference UI. */
+:root{--bg:#12151c;--surface:#1b2029;--line:#303846;--accent:#9bc1fa}
+header{height:60px;gap:18px;padding-inline:22px}
+.topright{gap:4px}
+.toolbar-button{display:flex;align-items:center;gap:4px;padding:8px 10px}
+#filterToggle[aria-expanded=true]{color:#c5d9fa;background:#29364b}
+main.filters-hidden{grid-template-columns:minmax(0,1fr) 264px}
+main.filters-hidden .sidebar{display:none}
+main.filters-hidden .workspace{grid-column:1}
+main.filters-hidden .inspector{grid-column:2}
+.heading{align-items:center}.heading .eyebrow{display:none}.heading h1{font-size:25px;margin-bottom:4px}.heading p{color:#96a5bc}
+.controls.card{padding:14px 15px;background:#1b222d;border:1px solid #344155}
+.pattern-view-tools{display:flex;align-items:center;gap:9px;color:var(--muted);font-size:12px}
+.view-switch{display:flex;align-items:center;background:#141922;border:1px solid #343e50;border-radius:6px;padding:2px;gap:2px}
+.view-switch button{color:#8da0bc;font-size:17px;line-height:1;width:30px;height:27px;border-radius:4px}
+.view-switch button[aria-pressed=true]{background:#364b68;color:#e1eeff}
+.grid.list-view{display:flex;flex-direction:column;gap:6px}
+.list-view .pattern{min-height:75px;display:grid;grid-template-columns:112px minmax(0,1fr) 22px;align-items:center;padding:6px 9px 6px 6px;gap:13px;text-align:left}
+.list-view .pattern-preview{height:62px}
+.list-view .pattern-copy{padding:1px 0;min-width:0}
+.list-view .pattern strong{font-size:15px}
+.list-view .pattern small{font-size:12px;white-space:normal}
+.list-view .pattern-action{position:static;align-self:center;justify-self:center;font-size:22px}
+.list-view .pattern-category{font-size:9px;padding:1px 3px;left:3px;top:3px}
+.inspector .eyebrow{font-size:10px}
+.inspector h2{font-size:23px}
+.inspector canvas{height:230px;box-shadow:inset 0 0 15px #0004}
+.inspector .details{padding:15px 0;border-top:1px solid #333d4c;border-bottom:1px solid #333d4c;margin:14px 0 12px}
+#settingsDialog{width:min(930px,95vw);max-height:min(91vh,810px)}
+#settingsDialog form{height:min(91vh,810px);max-height:91vh}
+.settings-layout{display:flex;min-height:0;flex:1;overflow:hidden}
+#settingsFields{flex:1;min-width:0;overflow:auto;scroll-behavior:smooth;padding:6px 20px 18px}
+#settingsPreviewPane{width:250px;flex:0 0 250px;padding:18px 16px;border-left:1px solid #354052;background:#171d27;overflow-y:auto}
+.preview-label{display:flex;align-items:center;gap:7px;font-weight:750;font-size:10px;letter-spacing:1.2px;color:#a1b4d1;margin:0 0 12px}
+.preview-label .status-dot{width:6px;height:6px}
+#settingsStage{display:block;width:100%;height:340px;background:#080b13;border-radius:6px;border:1px solid #3d4a61;box-shadow:0 10px 20px #0003}
+.geometry-info{font-size:12px;font-weight:650;color:#d0e0fc;padding:10px 0 4px}
+#settingsPreviewPane p{font-size:11px;line-height:1.55;margin:3px 0}
+.slider-setting{gap:12px;align-items:center}
+.slider-control{display:flex;align-items:center;gap:9px;min-width:120px;width:46%;flex:0 0 46%}
+.slider-control input[type=range]{max-width:none;flex:1;min-width:40px;width:100%;padding:0;background:transparent}
+.slider-control output{width:45px;text-align:center;background:#121925;border:1px solid #3a485d;border-radius:5px;flex:none;padding:5px 2px;font-size:12px;font-weight:650;color:#bacdf0}
+.disabled-setting{opacity:.40}
+.setting-section h3{margin-top:8px}
+.setting-section{margin:15px 0 21px}
+.setting-section+ .setting-section{border-top:1px solid #364253;padding-top:11px}
+#settingsPreviewPane.hidden{display:none}
+.game{background:radial-gradient(ellipse at 50% 30%,#1c2638,#101620 50%,#080b10 92%)}
+.gameBody[data-align=left]{justify-content:flex-start;padding-left:clamp(10px,5vw,100px)}
+.gameBody[data-align=right]{justify-content:flex-end;padding-right:clamp(10px,5vw,100px)}
+.gameBody[data-align=center]{justify-content:center}
+.gameTop{min-height:57px}
+.gameTop strong{font-size:16px}
+.gameSide{margin-top:24px;width:172px}
+.gameSide .hudBlock>strong{font-size:30px}
+.stage-wrap{background:#101622;box-shadow:0 0 0 1px #3d4b61,0 0 50px #0009}
+#gameCanvas{background:transparent}
+#gameKps{font-size:11px;font-weight:650;letter-spacing:.4px;color:#b2c4e4;min-width:48px;text-align:right}
+.game.minimal-hud #gameCanvas{width:min(var(--stage-width,400px),95vw)}
+#gameTime{min-width:75px;text-align:right}
+@media(min-width:1151px){main.filters-hidden .grid:not(.list-view){grid-template-columns:repeat(auto-fill,minmax(185px,1fr))}}
+@media(min-width:931px) and (max-width:1150px){main.filters-hidden{grid-template-columns:minmax(0,1fr) 224px}.topright .toolbar-button{padding-inline:6px}}
+@media(max-width:930px){
+ main.filters-hidden{grid-template-columns:minmax(0,1fr)}
+ main.filters-hidden .workspace,main.filters-hidden .inspector{grid-column:1}
+ #settingsPreviewPane{width:204px;flex:0 0 204px;padding:15px 11px}
+ .gameSide{width:118px}
+ .gameSide .hudBlock>strong{font-size:25px}
+}
+@media(max-width:700px){
+ header{height:auto;min-height:60px;gap:5px;padding:8px 10px 0}
+ .toolbar-button{padding:7px 4px!important;font-size:10px!important}.topright{gap:2px}.brand{font-size:20px}.topright .button{font-size:10px;padding-inline:6px}
+ .sidebar .filters{overflow-x:auto;scrollbar-width:thin}.sidebar{max-width:100vw}
+ #settingsDialog{width:96vw;max-height:94vh}#settingsDialog form{height:94vh;max-height:94vh}
+ .settings-layout{flex-direction:column;overflow:hidden}
+ #settingsPreviewPane{order:-1;width:100%;flex:0 0 auto;display:grid;grid-template-columns:135px minmax(0,1fr);grid-template-rows:auto auto 1fr;gap:2px 12px;border-left:0;border-bottom:1px solid #354052;padding:9px 13px}
+ #settingsStage{width:135px;height:150px;grid-row:1 / span 3;grid-column:1}#settingsPreviewPane .preview-label{grid-column:2;margin:5px 0 0;align-self:end}#settingsPreviewPane .geometry-info{grid-column:2;padding:3px 0}#settingsPreviewPane p{grid-column:2;font-size:10px}
+ #settingsFields{padding:5px 14px 12px}
+ .gameSide{width:74px;margin-top:14px}
+ .gameSide .hudBlock>strong{font-size:16px}
+ .gameBody[data-align=left],.gameBody[data-align=right]{justify-content:center;padding-inline:3px}
+ #gameCanvas{width:min(var(--stage-width,320px),calc(100vw - 90px))}
+ .game.minimal-hud #gameCanvas{width:min(var(--stage-width,320px),95vw)}
+ .list-view .pattern{grid-template-columns:95px minmax(0,1fr) 14px;gap:8px}
+ .list-view .pattern-preview{height:55px}
+ .list-view .pattern small{font-size:11px}
+}
+@media(max-width:380px){.brand .mark{display:none}.topright #filterToggle{display:none}.gameTop #gameSub{display:none}.gameTop .mode-pill{font-size:8px}.inspector{grid-template-columns:1fr}.inspector canvas{grid-row:auto}}
+/* Geometry pass: reserve real HUD widths rather than allowing overflowing lanes. */
+@media(min-width:1151px){#gameCanvas{width:min(var(--stage-width,400px),max(100px,calc(100vw - 460px)))}.gameBody[data-align=left] #gameCanvas,.gameBody[data-align=right] #gameCanvas{width:min(var(--stage-width,400px),max(100px,calc(100vw - 535px)))}}
+@media(min-width:931px) and (max-width:1150px){#gameCanvas{width:min(var(--stage-width,400px),max(100px,calc(100vw - 430px)))}}
+@media(min-width:701px) and (max-width:930px){#gameCanvas{width:min(var(--stage-width,400px),max(100px,calc(100vw - 300px)))}.gameBody[data-align=left],.gameBody[data-align=right]{padding-inline:7px}}
+.game.minimal-hud #gameCanvas{width:min(var(--stage-width,400px),95vw)}
