@@ -191,3 +191,26 @@ button:disabled{opacity:.45;cursor:not-allowed}
 
 /* Compositor-friendly progress updates; no width-driven layout during play. */
 #gameProgress{width:100%;transform:scaleX(0);transform-origin:left center;transition:none}
+
+/* Compact training workspace; nothing added to the note field. */
+.training-entry{margin:12px 0 18px;padding:11px 14px;background:#202a38;border:1px solid #354458;border-radius:8px;display:flex;align-items:center;justify-content:space-between;gap:12px}
+.training-entry strong,.training-entry small{display:block}.training-entry strong{font-size:13px}.training-entry small{font-size:11px;color:var(--muted);margin-top:3px}
+#trainingDialog{width:min(780px,95vw);max-height:92dvh;padding:0;overflow:hidden;background:#171e29;border-color:#3a495f;box-shadow:0 25px 75px #0007}
+#trainingDialog[open]{display:flex;flex-direction:column}#trainingDialog .dialogHead{flex-shrink:0}#trainingDialog h2{margin:0}#trainingDialog .dialogHead p{margin:4px 0 0}
+.training-tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;padding:12px 18px;border-bottom:1px solid #303b4c}
+.training-tabs button{background:#202a38;border:1px solid #354459;color:#aab9cf;padding:9px 7px;border-radius:6px;font-size:12px;text-align:center;font-weight:650}
+.training-tabs button[aria-pressed=true]{background:#344963;border-color:#7399cb;color:#e2edff}
+.training-body{overflow:auto;padding:15px 18px;min-height:0}.training-description{margin:0 0 14px;color:#b9c8df;font-size:13px;line-height:1.45}
+.training-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 14px;margin-bottom:12px}.training-full{grid-column:1/-1;margin:0}
+.training-options label,.training-field label,.training-add label{font-size:11px;font-weight:650;color:#a2b2c9;display:grid;gap:5px;min-width:0}
+.training-options input,.training-options select,.training-field select,.training-add select{width:100%;min-width:0;padding:8px 10px;background:#101720;border:1px solid #39475c;color:#edf3fc;border-radius:6px;font:inherit;font-size:13px}
+.training-field{margin-bottom:12px}.training-panel{margin-top:10px}.training-panel.hidden,.training-options.hidden,.training-field.hidden,.training-options label.hidden{display:none}
+.training-add{display:flex;gap:8px;align-items:end}.training-add label{flex:1}.training-queue{display:grid;gap:5px;margin:10px 0;max-height:220px;overflow:auto}
+.training-queue-row{display:flex;gap:6px;align-items:center;padding:6px 8px;background:#202a38;border:1px solid #334055;border-radius:6px;font-size:12px}.training-queue-row strong{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.training-queue-row small{color:#93aac7}
+.training-queue-row button{padding:5px 9px;font-size:12px}.training-summary{padding:10px 12px;background:#172b3e;border:1px solid #365574;border-radius:6px;font-size:12px;color:#bdd9ff;margin-top:12px;line-height:1.5}.training-summary.error{color:#ffb0b6;border-color:#80505b;background:#39242d}
+.training-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.training-actions button{white-space:nowrap}.editor-toolbar{display:flex;align-items:center;gap:6px;margin:10px 0}.editor-toolbar span{flex:1;font-size:12px}
+.editor-scroll{overflow:auto;padding:8px;background:#101620;border:1px solid #35445a;border-radius:7px;max-height:330px}
+#editorGrid{display:grid;gap:3px;align-items:center;width:max-content;min-width:100%}.editor-axis{font-size:10px;color:#93a6c1;text-align:center}.editor-lane{background:#172231;position:sticky;left:0;z-index:1;text-align:center;padding:7px 1px;border-radius:4px}
+.editor-cell{height:26px;min-width:26px;padding:0;background:#1d2837;border:1px solid #303d51;border-radius:3px;color:#142236;font-size:11px;font-weight:800;touch-action:manipulation}.editor-cell.beat{border-left:2px solid #617895}.editor-cell.tap{background:#a5c6f3;border-color:#d0e3ff}.editor-cell.hold{background:#688bb7;border-color:#8db5e7}.editor-cell.tail{background:#385879;border-color:#6084af}.editor-cell:focus-visible{outline:2px solid #ffe397;outline-offset:1px}
+.training-weak-result{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:8px;margin:12px 0;padding:8px;background:#252f40;border:1px solid #455879;border-radius:7px;color:#bbd0ee;font-size:12px}.training-weak-result.hidden{display:none}
+@media(max-width:520px){.training-tabs{grid-template-columns:repeat(2,minmax(0,1fr));padding:8px}.training-body{padding:12px}.training-options{gap:8px}.training-entry{padding:9px}.training-entry small{display:none}#trainingDialog .settings-footer{flex-wrap:wrap}.training-actions{gap:4px}.training-actions button{font-size:11px}}

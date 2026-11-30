@@ -43,3 +43,14 @@ Adapted MIT-licensed numerical mechanics and settings conventions from [HecticKi
 - Cached canvas dimensions, note sprites and receptor gradients; stable, throttled HUD nodes and compositor-friendly progress.
 - Deadline-aware judgement queues, no autoplay event allocation for manual sessions, and indexed note-window queries for larger imported maps.
 - Enable Settings → Play → FPS counter for rolling frame-time p95 and spike counts (past 120 frames). These are browser frame intervals, not measured keyboard input latency.
+
+### 0.5.0 — Training tools
+Open **Training tools** from Patterns or Beatmap Cropper. Six deterministic practice modes:
+- **BPM ladder:** select start/goal BPM, increment, accuracy target and consecutive passes. Missed targets hold the current BPM; mastering the goal completes the ladder.
+- **Weak section replay:** actual note-time judgements rank four-second playback passages; crossing holds remain intact. Diagnostic run → focus repetitions → full retest. Any imperfect manual run also offers a direct three-repetition focus action.
+- **Pattern chain:** store and reorder up to 16 patterns with a common tempo/subdivision/block size, continuous transitions.
+- **Endurance:** 30 seconds–10 minutes, single pattern or chain rotation, exact duration.
+- **Hand isolation:** left/right, odd-mode center lane or individual lane; supports current cropped map, keeping physical columns and timing.
+- **Pattern editor:** tappable, keyboard-navigable grid, taps and variable-length holds, repeats, local draft, example fill and undo. Chain, endurance, isolation and editor sessions include Watch mode.
+
+All modes use the same judgement, rendering, metronome and input path as normal practice. No AI or external services.

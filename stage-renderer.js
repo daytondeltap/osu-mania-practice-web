@@ -1,5 +1,5 @@
-import {JUDGE_COLORS,JUDGEMENTS} from "./player-core.js?v=43";
-import {layoutStage,arrowAngle} from "./playfield-layout.js?v=43";
+import {JUDGE_COLORS,JUDGEMENTS} from "./player-core.js?v=44";
+import {layoutStage,arrowAngle} from "./playfield-layout.js?v=44";
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 const palettes={classic:["#f0f3fa","#81b0ee","#81b0ee","#f0f3fa"],cool:["#87aaf9","#81e1db","#a0e0f7","#a49bf6"],mono:["#dce5f4","#dce5f4","#dce5f4","#dce5f4"],rose:["#e6e5fd","#de9ed9","#de9ed9","#e6e5fd"]};
 export function laneColor(i,k,theme="classic"){

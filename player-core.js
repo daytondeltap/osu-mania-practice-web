@@ -25,7 +25,7 @@ export class Score {
  get mean(){return this.errors.length?this.errorSum/this.errors.length:0}
  get unstableRate(){const m=this.mean;return this.errors.length>1?10*Math.sqrt(Math.max(0,this.errorSq/this.errors.length-m*m)):0}
  breakCombo(){this.combo=0}
- hit(grade,lane,error,kind,at){
+ hit(grade,lane,error,kind,at,chartAt=at){
   this.counts[grade]++;this.count++;this.weight+=ACC_WEIGHTS[grade];
   this.bonus=clamp(this.bonus+bonusChange[grade],0,100);
   this.score+=500000/Math.max(1,this.totalPossible)*(JUDGEMENTS[grade]+bonusValue[grade]*Math.sqrt(this.bonus))/320;
@@ -36,7 +36,7 @@ export class Score {
    if(error<-1)this.early++;else if(error>1)this.late++;
    this.recent.push({error,grade,at});if(this.recent.length>80)this.recent.shift();
   }
-  this.onJudgement({grade,lane,error,kind,at,combo:this.combo});
+  this.onJudgement({grade,lane,error,kind,at,chartAt,combo:this.combo});
  }
 }
 /** Precompute the signed pixel-time integral. SV changes affect notes already
@@ -78,8 +78,8 @@ export class PracticePlayer{
  isPressed(lane){return !!this.sources[lane]?.size}
  kps(t){const cutoff=t-1000*this.rate;while(this.inputTimes.length&&this.inputTimes[0]<cutoff)this.inputTimes.shift();return this.inputTimes.length}
  current(lane){const a=this.lanes[lane];while(this.cursors[lane]<a.length&&a[this.cursors[lane]].done)this.cursors[lane]++;return a[this.cursors[lane]]}
- _head(n,grade,error,at){if(n.head)return;this.nextDeadline=-Infinity;n.head=true;n.broken=grade===0;n.holding=!n.tail&&this.isPressed(n.lane);this.score.hit(grade,n.lane,error,"head",at);if(n.tail)n.done=true}
- _tail(n,grade,error,at){if(n.tail)return;this.nextDeadline=-Infinity;n.tail=true;n.holding=false;n.done=true;this.score.hit(grade,n.lane,error,"tail",at)}
+ _head(n,grade,error,at){if(n.head)return;this.nextDeadline=-Infinity;n.head=true;n.broken=grade===0;n.holding=!n.tail&&this.isPressed(n.lane);this.score.hit(grade,n.lane,error,"head",at,n.t);if(n.tail)n.done=true}
+ _tail(n,grade,error,at){if(n.tail)return;this.nextDeadline=-Infinity;n.tail=true;n.holding=false;n.done=true;this.score.hit(grade,n.lane,error,"tail",at,n.end)}
  advance(t){
   // Resolve expired heads/tails chronologically, so scoring/combo is
   // independent of FPS and the order of columns.
