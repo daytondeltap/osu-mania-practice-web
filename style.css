@@ -150,3 +150,7 @@ main.filters-hidden .inspector{grid-column:2}
 @media(min-width:931px) and (max-width:1150px){#gameCanvas{width:min(var(--stage-width,400px),max(100px,calc(100vw - 430px)))}}
 @media(min-width:701px) and (max-width:930px){#gameCanvas{width:min(var(--stage-width,400px),max(100px,calc(100vw - 300px)))}.gameBody[data-align=left],.gameBody[data-align=right]{padding-inline:7px}}
 .game.minimal-hud #gameCanvas{width:min(var(--stage-width,400px),95vw)}
+/* Final browser review fixes: prevent background scrolling and keep focus in play. */
+body.game-active{overflow:hidden}
+#game:focus{outline:none}
+.play-indicator{display:inline-block;width:0;height:0;border-top:5px solid transparent;border-bottom:5px solid transparent;border-left:8px solid currentColor;margin-right:3px;vertical-align:-1px}

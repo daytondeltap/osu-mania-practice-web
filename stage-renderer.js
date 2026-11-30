@@ -1,5 +1,5 @@
-import {JUDGE_COLORS,JUDGEMENTS} from "./player-core.js?v=3";
-import {layoutStage,arrowAngle} from "./playfield-layout.js?v=3";
+import {JUDGE_COLORS,JUDGEMENTS} from "./player-core.js?v=31";
+import {layoutStage,arrowAngle} from "./playfield-layout.js?v=31";
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 const palettes={classic:["#f0f3fa","#81b0ee","#81b0ee","#f0f3fa"],cool:["#87aaf9","#81e1db","#a0e0f7","#a49bf6"],mono:["#dce5f4","#dce5f4","#dce5f4","#dce5f4"],rose:["#e6e5fd","#de9ed9","#de9ed9","#e6e5fd"]};
 export function laneColor(i,k,theme="classic"){
@@ -66,8 +66,11 @@ export function paintPreview(ctx,w,h,chart,notes,start,end,settings){
  ctx.fillStyle="#0c1018";ctx.fillRect(0,0,w,h);
  for(let i=0;i<chart.keys;i++){ctx.fillStyle=i%2?"#161b25":"#111721";ctx.fillRect(i*lw,0,lw,h);ctx.fillStyle="#28313e";ctx.fillRect(i*lw,0,1,h)}
  const yOf=t=>dir===-1?h-pad-(t-start)/duration*(h-pad*2):pad+(t-start)/duration*(h-pad*2);
+ const last=Array(chart.keys).fill(-Infinity);let minimum=Infinity;
+ for(const n of notes){if(n.t<start||n.t>end)continue;const d=n.t-last[n.lane];if(d>0)minimum=Math.min(minimum,d);last[n.lane]=n.t}
+ const previewHeight=clamp(minimum/duration*(h-pad*2)*.72,1.5,h<115?4:7);
  for(const n of notes){
-  if(n.end<start||n.t>end)continue;const y=yOf(n.t),ey=yOf(n.end),color=laneColor(n.lane,chart.keys,settings.colorTheme),width=lw*.88,height=clamp(lw*.18,2,6);
+  if(n.end<start||n.t>end)continue;const y=yOf(n.t),ey=yOf(n.end),color=laneColor(n.lane,chart.keys,settings.colorTheme),width=lw*.88,height=Math.min(previewHeight,clamp(lw*.18,1.5,7));
   if(n.end>n.t){ctx.fillStyle=rgba(color,.3);ctx.fillRect(n.lane*lw+lw*.11,Math.min(y,ey),lw*.78,Math.abs(y-ey))}
   if(n.t>=start){shape(ctx,"bars",(n.lane+.5)*lw,y,width,height);ctx.fillStyle=color;ctx.fill()}
  }
@@ -143,7 +146,10 @@ export class StageRenderer {
    }else if(receptorOn&&a.glow>.01){
     ctx.save();ctx.globalAlpha=a.glow*opacity*.76;shape(ctx,style,cx,hit,nw*a.scale,nh*a.scale,angle);ctx.strokeStyle=color;ctx.lineWidth=clamp(lw*.037,1.4,3.5);if(!reduced){ctx.shadowColor=color;ctx.shadowBlur=9*a.glow}ctx.stroke();ctx.restore();
    }
-   if(receptorOn&&a.hit>.03){ctx.fillStyle=rgba(a.hitColor||color,.65*a.hit*opacity);ctx.fillRect(x+1,hit-2,lw-2,4)}
+   if(receptorOn&&a.hit>.03){
+    if(style==="bars"){ctx.fillStyle=rgba(a.hitColor||color,.65*a.hit*opacity);ctx.fillRect(x+1,hit-2,lw-2,4)}
+    else{ctx.save();shape(ctx,style,cx,hit,nw,nh,angle);ctx.strokeStyle=rgba(a.hitColor||color,.68*a.hit*opacity);ctx.lineWidth=clamp(lw*.045,1.5,4);ctx.stroke();ctx.restore()}
+   }
    if(settings.showKeyLabels!==false){
     const y=style==="bars"?g.goalY-dir*(g.goalRadius+20):hit-dir*(nw/2+18);
     ctx.textAlign="center";ctx.font="600 "+clamp(lw*.22,8,13)+"px system-ui";ctx.fillStyle=pressed?"#f4f8ff":"#8695ac";ctx.fillText(keyLabel(i),cx,clamp(y,11,h-5));

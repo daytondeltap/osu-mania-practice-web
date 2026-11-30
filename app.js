@@ -1,8 +1,8 @@
-import {defaults,keyModes,parseOsu,beatAt} from "./upstream.js?v=3";
-import {PracticePlayer,PlaybackClock,createScrollMap,JUDGE_COLORS} from "./player-core.js?v=3";
-import {StageRenderer,paintPreview,laneColor} from "./stage-renderer.js?v=3";
-import {layoutStage,desiredStageWidth} from "./playfield-layout.js?v=3";
-import {patterns,generate,analyze,isolate,unzip} from "./engine.js?v=3";
+import {defaults,keyModes,parseOsu,beatAt} from "./upstream.js?v=31";
+import {PracticePlayer,PlaybackClock,createScrollMap,JUDGE_COLORS} from "./player-core.js?v=31";
+import {StageRenderer,paintPreview,laneColor} from "./stage-renderer.js?v=31";
+import {layoutStage,desiredStageWidth} from "./playfield-layout.js?v=31";
+import {patterns,generate,analyze,isolate,unzip} from "./engine.js?v=31";
 const $=id=>document.getElementById(id), clamp=(x,a,b)=>Math.min(b,Math.max(a,x)), fmt=t=>{let s=Math.max(0,Math.floor(t/1000));return Math.floor(s/60)+":"+String(s%60).padStart(2,"0")}, name=id=>patterns.find(p=>p.id===id)?.name||id;
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const load=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))||d}catch{return d}},save=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch{}};
@@ -46,7 +46,7 @@ function canvasContext(c){
 function preview(c,source,start,end){const {ctx,w,h}=canvasContext(c);paintPreview(ctx,w,h,source,source.notes,start,end,settings)}
 function renderPatterns(){
  const q=$("search").value.toLowerCase(),list=patterns.filter(p=>(group==="All"||p.group===group)&&(p.name+" "+p.desc).toLowerCase().includes(q)),cfg=readConfig();
- $("patternHeading").textContent=group==="All"?"All patterns":group;$("patternCount").textContent=list.length+" patterns";
+ $("patternHeading").textContent=group==="All"?"All patterns":group;$("patternCount").textContent=list.length+" pattern"+(list.length===1?"":"s");
  $("patternGrid").innerHTML=list.length?list.map(p=>'<button class="pattern '+(selected===p.id?"chosen":"")+'" aria-pressed="'+(selected===p.id)+'" data-id="'+p.id+'"><div class="pattern-preview"><canvas height="104"></canvas><span class="pattern-category">'+p.group+'</span></div><div class="pattern-copy"><strong>'+p.name+'</strong><small>'+p.desc+'</small></div><span class="pattern-action" aria-hidden="true">›</span></button>').join(""):'<div class="empty-state">No matching patterns. Try a different search or filter.</div>';
  for(const b of $("patternGrid").querySelectorAll(".pattern")){
   const c=generate(b.dataset.id,cfg.bpm,cfg.keys,2,cfg.division);preview(b.querySelector("canvas"),c,900,2400);
@@ -167,7 +167,7 @@ function drawSettingsPreview(frame){
  if(!settingsPreview||settingsPreview.keys!==k||frame-settingsPreview.started>7300){
   const c=generate("mixed",132,k,4,4),notes=c.notes.slice(0,Math.min(c.notes.length,90)),player=new PracticePlayer(notes,k),renderer=new StageRenderer(k),scroll=createScrollMap(c,true);
   const events=notes.flatMap((n,i)=>[{t:n.t,lane:n.lane,down:true,id:"preview"+i},{t:n.end>n.t?n.end:n.t+18,lane:n.lane,down:false,id:"preview"+i}]).sort((a,b)=>a.t-b.t||Number(a.down)-Number(b.down));
-  settingsPreview={keys:k,started:frame,player,renderer,scroll,range:[0,8000],rate:1,events,index:0,fps:60};
+  settingsPreview={keys:k,started:frame-850,player,renderer,scroll,range:[0,8000],rate:1,events,index:0,fps:60};
  }
  const p=settingsPreview,t=frame-p.started;
  while(p.index<p.events.length&&p.events[p.index].t<=t){const e=p.events[p.index++];if(e.down)p.player.press(e.lane,e.t,e.id);else p.player.release(e.lane,e.t,e.id)}
@@ -188,6 +188,8 @@ function startGame(config){
  game={config,source,chart,range:[...range],attempt:1,streak:0,rate:config.rate,audio:config.audio&&audioUrl?new Audio(audioUrl):null};
  if(game.audio){game.audio.volume=settings.musicVolume;game.audio.preload="auto"}
  $("game").classList.remove("hidden");$("game").classList.toggle("minimal-hud",settings.minimalHud);
+ document.body.classList.add("game-active");document.querySelector("main").inert=true;document.querySelector("header").inert=true;
+ $("game").focus({preventScroll:true});
  $("gameTitle").textContent=chart.title;$("gameSub").textContent=chart.keys+"K · "+fmt(range[0])+"–"+fmt(range[1])+" · "+(config.watch?"Watch":config.mode==="all"?"Full pattern":config.mode+" isolation");
  resetAttempt();if(config.metro)beep();cancelAnimationFrame(raf);raf=requestAnimationFrame(tick);
 }
@@ -279,7 +281,7 @@ function tick(frame=performance.now()){
  const {ctx,w,h}=canvasContext($("gameCanvas"));
  game.renderer.draw(ctx,w,h,game,settings,t,frame,i=>keyLabel(keysFor(game.chart.keys)[i][0]));
  $("gameProgress").style.width=(clamp((t-game.range[0])/(game.range[1]-game.range[0]),0,1)*100)+"%";
- $("gameTime").textContent=fmt(Math.max(game.range[0],t)-game.range[0])+" / "+fmt(game.range[1]-game.range[0]);
+ $("gameTime").textContent=fmt(clamp(t,game.range[0],game.range[1])-game.range[0])+" / "+fmt(game.range[1]-game.range[0]);
  if(game)raf=requestAnimationFrame(tick);
 }
 function finishAttempt(){
@@ -314,7 +316,9 @@ function pauseGame(){
  }
 }
 function retry(){if(!game)return;clearTimeout(game.loopTimer);game.attempt++;resetAttempt()}
-function exit(){if(!game)return;clearTimeout(game.loopTimer);game.audio?.pause();if(game.fullscreen&&document.fullscreenElement)document.exitFullscreen?.().catch(()=>{});game=null;cancelAnimationFrame(raf);pointers.clear();$("game").classList.add("hidden");$("gameOverlay").classList.add("hidden");if(page==="progress")renderHistory()}
+function exit(){if(!game)return;clearTimeout(game.loopTimer);game.audio?.pause();if(game.fullscreen&&document.fullscreenElement)document.exitFullscreen?.().catch(()=>{});game=null;cancelAnimationFrame(raf);pointers.clear();$("game").classList.add("hidden");$("gameOverlay").classList.add("hidden");
+ document.body.classList.remove("game-active");document.querySelector("main").inert=false;document.querySelector("header").inert=false;
+ if(page==="progress")renderHistory();}
 $("gamePause").onclick=pauseGame;$("gameRetry").onclick=retry;$("gameClose").onclick=exit;
 $("overlayResume").onclick=()=>game?.finished?retry():pauseGame();$("overlayRetry").onclick=retry;$("overlayExit").onclick=exit;
 $("gameFullscreen").onclick=()=>{if(document.fullscreenElement)document.exitFullscreen?.().catch(()=>{});else if(game){game.fullscreen=true;document.documentElement.requestFullscreen?.().catch(()=>{})}};
