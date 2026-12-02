@@ -73,8 +73,10 @@ const cropOptions=()=>({mode:$("isolate").value,lane:+$("lane").value-1,boundary
 const currentCropNotes=()=>{const o=cropOptions();return cropNotes(chart,range,o.mode,o.lane,o.boundary)};
 function cropRate(){return clamp(+$("anSpeed").value||100,25,200)/100}
 function setCropRate(rate){
- stopListen();const n=clamp(Math.round(rate*1000)/10,25,200);
- $("anSpeed").value=n;$("cropRate").value=n;syncCropDetails();syncMetroUI();
+ const n=clamp(Math.round(rate*1000)/10,25,200);
+ $("anSpeed").value=n;$("cropRate").value=n;save("mania-lab-crop-speed",n);
+ if(cropListen){configurePracticeAudio(cropListen.audio,n/100);$("listenCrop").textContent="Stop listening · "+fmtBpm(n)+"%"}
+ syncCropDetails();syncMetroUI();
 }
 function syncRange(){
  $("start").value=(range[0]/1000).toFixed(3);$("end").value=(range[1]/1000).toFixed(3);
@@ -251,12 +253,25 @@ function renderReps(){
  $("repProgress").innerHTML=Array.from({length:target},(_,i)=>'<i class="'+(i<Math.round(progress*target/Math.max(target,t?.target||target))?"done":"")+'"></i>').join("");
  $("repResults").innerHTML=t?.results.length?t.results.slice(-8).reverse().map(r=>'<div class="rep-result"><span>Rep '+r.index+' <small>'+fmtBpm(r.rate*100)+'%</small></span><b class="'+(r.pass?"good":"")+'">'+r.acc.toFixed(2)+'%</b></div>').join(""):'<p class="muted">Your repetitions will appear here after practice.</p>';
 }
-function stopListen(){if(cropListen){cropListen.audio.pause();clearInterval(cropListen.timer);cropListen=null}$("listenCrop").textContent="Listen"}
+function songPlayer(){
+ const audio=$("songPlayer");
+ if(audio.getAttribute("src")!==audioUrl)audio.src=audioUrl;
+ audio.volume=clamp(Number(settings.musicVolume)||0,0,1);
+ return audio;
+}
+function stopListen(){
+ if(cropListen){cropListen.audio.pause();clearInterval(cropListen.timer);cropListen=null}
+ $("listenCrop").textContent="Listen";
+}
 $("listenCrop").onclick=()=>{
- if(cropListen){stopListen();return}if(!audioUrl)return;
- const a=new Audio(audioUrl);a.volume=settings.musicVolume;configurePracticeAudio(a,cropRate());
- const end=range[1]/1000;cropListen={audio:a,timer:setInterval(()=>{if(a.currentTime>=end||a.ended)stopListen()},25)};
- try{playPracticeAudio(a,cropRate(),range[0]).catch(()=>{if(cropListen?.audio===a){stopListen();toast("Unable to play audio.")}})}catch{stopListen();toast("Unable to play audio.")}$("listenCrop").textContent="Stop listening";
+ if(cropListen){stopListen();return}
+ if(!audioUrl)return;
+ const audio=songPlayer(),rate=cropRate(),end=range[1]/1000;
+ const preview={audio,timer:setInterval(()=>{if(audio.currentTime>=end||audio.ended)stopListen()},25)};
+ cropListen=preview;
+ $("listenCrop").textContent="Stop listening · "+fmtBpm(rate*100)+"%";
+ const fail=()=>{if(cropListen===preview){stopListen();toast("Unable to play song audio.")}};
+ try{Promise.resolve(playPracticeAudio(audio,rate,range[0])).catch(fail)}catch{fail()}
 };
 function launchCrop(watch=false){
  stopListen();const a=Number($("start").value)*1000,b=Number($("end").value)*1000;if(Math.abs(a-range[0])>1||Math.abs(b-range[1])>1)applyRangeFields();
@@ -266,12 +281,13 @@ function launchCrop(watch=false){
 $("playSelected").onclick=$("cropStartQuick").onclick=()=>launchCrop(false);$("watchSelected").onclick=$("cropWatchQuick").onclick=()=>launchCrop(true);
 
 $("search").oninput=renderPatterns;
-$("bpm").addEventListener("input",syncMetroUI);$("anSpeed").addEventListener("input",syncMetroUI);for(const id of ["keys","bpm","bars","division"])$(id).onchange=()=>{renderPatterns();updateInspector();if(!archive&&!imported.length)setChart(makeChart());save("mania-lab-tempo",{bpm:readConfig().bpm,rate:+$("speed").value});syncMetroUI()};$("speed").oninput=()=>{$("speedLabel").textContent=$("speed").value+"%";$("anSpeed").value=$("speed").value;$("cropRate").value=$("speed").value;save("mania-lab-tempo",{bpm:readConfig().bpm,rate:+$("speed").value});syncMetroUI()};$("inspect").onclick=()=>{clearAudio();setChart(makeChart());showPage("analyzer")};$("quickPlay").onclick=()=>launchPattern(selected);function launchPattern(id,watch=false){clearAudio();setChart(makeChart(id));$("anSpeed").value=$("speed").value;startGame({mode:"all",loop:!watch,rate:+$("speed").value/100,adaptive:!watch&&$("adaptive").checked,metro:$("metro").checked,audio:false,watch})}
+$("bpm").addEventListener("input",syncMetroUI);$("anSpeed").addEventListener("input",syncMetroUI);for(const id of ["keys","bpm","bars","division"])$(id).onchange=()=>{renderPatterns();updateInspector();if(!archive&&!imported.length)setChart(makeChart());save("mania-lab-tempo",{bpm:readConfig().bpm,rate:+$("speed").value});syncMetroUI()};$("speed").oninput=()=>{$("speedLabel").textContent=$("speed").value+"%";save("mania-lab-tempo",{bpm:readConfig().bpm,rate:+$("speed").value});syncMetroUI()};$("inspect").onclick=()=>{clearAudio();setChart(makeChart());showPage("analyzer")};$("quickPlay").onclick=()=>launchPattern(selected);function launchPattern(id,watch=false){clearAudio();setChart(makeChart(id));startGame({mode:"all",loop:!watch,rate:+$("speed").value/100,adaptive:!watch&&$("adaptive").checked,metro:$("metro").checked,audio:false,watch})}
 $("watchPattern").onclick=()=>launchPattern(selected,true);
-function clearAudio(){audioLoadVersion++;stopListen();if(audioUrl)URL.revokeObjectURL(audioUrl);audioUrl=null;archive=null;imported=[];$("useAudio").checked=false;$("useAudio").disabled=true}
-$("import").onclick=()=>$("file").click();$("file").onchange=()=>{const f=$("file").files[0];if(f)importFile(f)};async function importFile(f){if(!f)return;try{toast("Reading "+f.name+"…");clearAudio();if(f.name.toLowerCase().endsWith(".osu")){imported=[{chart:parseOsu(await f.text()),path:f.name}]}else{archive=await unzip(await f.arrayBuffer());for(const [path,read] of archive){if(path.toLowerCase().endsWith(".osu"))try{imported.push({chart:parseOsu(new TextDecoder().decode(await read())),path})}catch{}}}if(!imported.length)throw Error("No mania difficulties found.");$("difficulty").innerHTML=imported.map((i,n)=>'<option value="'+n+'">'+esc(i.chart.version||i.chart.title)+' · '+i.chart.keys+'K</option>').join("");await chooseDifficulty(0);showPage("analyzer");toast("Imported "+imported.length+" difficulty"+(imported.length===1?"":"ies"))}catch(e){toast(e.message);console.error(e)}finally{$("file").value=""}}
+function releaseSong(){const audio=$("songPlayer");audio.pause();audio.removeAttribute("src");audio.load()}
+function clearAudio(){audioLoadVersion++;stopListen();releaseSong();if(audioUrl)URL.revokeObjectURL(audioUrl);audioUrl=null;archive=null;imported=[];$("useAudio").checked=false;$("useAudio").disabled=true}
+$("import").onclick=()=>$("file").click();$("file").onchange=()=>{const f=$("file").files[0];if(f)importFile(f)};async function importFile(f){if(!f)return;try{toast("Reading "+f.name+"…");clearAudio();if(f.name.toLowerCase().endsWith(".osu")){imported=[{chart:parseOsu(await f.text()),path:f.name}]}else{archive=await unzip(await f.arrayBuffer());for(const [path,read] of archive){if(path.toLowerCase().endsWith(".osu"))try{imported.push({chart:parseOsu(new TextDecoder().decode(await read())),path})}catch{}}}if(!imported.length)throw Error("No mania difficulties found.");$("difficulty").innerHTML=imported.map((i,n)=>'<option value="'+n+'">'+esc(i.chart.version||i.chart.title)+' · '+i.chart.keys+'K</option>').join("");await chooseDifficulty(0);showPage("analyzer");toast("Imported "+imported.length+(imported.length===1?" difficulty":" difficulties"))}catch(e){toast(e.message);console.error(e)}finally{$("file").value=""}}
 let audioLoadVersion=0;
-async function chooseDifficulty(i){const revision=++audioLoadVersion;stopListen();if(audioUrl)URL.revokeObjectURL(audioUrl);audioUrl=null;const selected=imported[i];if(!selected)return;setChart(selected.chart,true);if(archive&&selected.chart.audio){const target=selected.chart.audio.toLowerCase();const pair=[...archive].find(([k])=>k.toLowerCase()===target||k.toLowerCase().endsWith("/"+target));if(pair)try{const bytes=await pair[1]();if(revision!==audioLoadVersion)return;audioUrl=URL.createObjectURL(new Blob([bytes],{type:target.endsWith(".ogg")?"audio/ogg":target.endsWith(".wav")?"audio/wav":"audio/mpeg"}))}catch{}}$("useAudio").disabled=!audioUrl;if(!audioUrl)$("useAudio").checked=false;else $("useAudio").checked=true;syncCropDetails()}
+async function chooseDifficulty(i){const revision=++audioLoadVersion;stopListen();releaseSong();$("useAudio").disabled=true;$("listenCrop").disabled=true;if(audioUrl)URL.revokeObjectURL(audioUrl);audioUrl=null;const selected=imported[i];if(!selected)return;setChart(selected.chart,true);if(archive&&selected.chart.audio){const target=selected.chart.audio.toLowerCase();const pair=[...archive].find(([k])=>k.toLowerCase()===target||k.toLowerCase().endsWith("/"+target));if(pair)try{const bytes=await pair[1]();if(revision!==audioLoadVersion)return;audioUrl=URL.createObjectURL(new Blob([bytes],{type:target.endsWith(".ogg")?"audio/ogg":target.endsWith(".wav")?"audio/wav":"audio/mpeg"}))}catch{}}if(revision!==audioLoadVersion)return;$("useAudio").disabled=!audioUrl;if(!audioUrl)$("useAudio").checked=false;else $("useAudio").checked=true;syncCropDetails()}
 $("difficulty").onchange=()=>chooseDifficulty(+$("difficulty").value);
 function writeSettings(){
  save("mania-lab-settings",settings);
@@ -416,7 +432,7 @@ function saveMetro(change){
  if(game&&!game.finished&&!game.clock.paused){stopGameMetro();startGameMetro()}
 }
 function syncGameMetroLabel(bpm){
- const label=metroSettings.enabled?"Metro "+fmtBpm(bpm):"Metro off";
+ const label=metroSettings.enabled?(metroSettings.mode==="fixed"?"Metro fixed ":"Metro ")+fmtBpm(bpm):"Metro off";
  if($("gameMetroLabel").textContent!==label)$("gameMetroLabel").textContent=label;
  $("gameMetro").classList.toggle("active",metroSettings.enabled);
 }
@@ -726,14 +742,15 @@ function startGame(config){
  if(!n.length){toast("No notes in this selection.");return}
  if(game)exit();stopListen();stopMetroTest();
  let source=n.map(x=>({...x}));
- game={config,source,chart:base?.chart||chart,range:[...(base?.range||range)],training:config.training||null,attempt:1,streak:0,tracker:new RepetitionTracker(config.repeat||{mode:config.loop?"infinite":"once",accuracy:95}),rate:config.rate,audio:config.audio&&audioUrl?new Audio(audioUrl):null};
+ game={config,source,chart:base?.chart||chart,range:[...(base?.range||range)],training:config.training||null,attempt:1,streak:0,tracker:new RepetitionTracker(config.repeat||{mode:config.loop?"infinite":"once",accuracy:95}),rate:config.rate,audio:config.audio&&audioUrl?songPlayer():null};
  if(config.crop&&!config.watch){lastCropSession=game.tracker;renderReps()}
- if(game.audio){game.audio.volume=settings.musicVolume;game.audio.preload="auto"}
  $("game").classList.remove("hidden");$("game").classList.toggle("minimal-hud",settings.minimalHud);
  document.body.classList.add("game-active");document.querySelector("main").inert=true;document.querySelector("header").inert=true;
  $("game").focus({preventScroll:true});
  updateTrainingHeader();
- resetAttempt();cancelAnimationFrame(raf);raf=requestAnimationFrame(tick);
+ resetAttempt();
+ if(game.audio&&game.clock.start<0)prepareSongLeadIn(game);
+ cancelAnimationFrame(raf);raf=requestAnimationFrame(tick);
 }
 function resetAttempt(){
  if(!game)return;clearTimeout(game.loopTimer);game.nextAttemptAt=null;stopGameMetro();
@@ -749,13 +766,16 @@ function resetAttempt(){
  }});
  game.scroll=createScrollMap(game.chart,settings.mods.constantSpeed);
  game.clock=new PlaybackClock(game.range[0]-(settings.countIn||2)*1000*game.rate,game.rate,performance.now());
- game.finished=false;game.audioStarted=false;game.audioReady=false;game.audioEpoch=(game.audioEpoch||0)+1;game.lastFrame=0;game.fps=60;game.hudDirty=true;game.lastHud=0;game.lastKps=0;game.gamepadSources=new Set();game.autoIndex=0;
+ game.finished=false;game.audioStarted=false;game.audioReady=false;game.audioPending=null;game.audioEpoch=(game.audioEpoch||0)+1;game.lastFrame=0;game.fps=60;game.hudDirty=true;game.lastHud=0;game.lastKps=0;game.gamepadSources=new Set();game.autoIndex=0;
  game.autoEvents=game.config.watch?game.attemptSource.flatMap((n,i)=>[{t:n.t,lane:n.lane,down:true,id:"auto"+i},{t:n.end>n.t?n.end:n.t+Math.min(30,12*game.rate),lane:n.lane,down:false,id:"auto"+i}]).sort((a,b)=>a.t-b.t||Number(a.down)-Number(b.down)):[];
  if(game.audio){try{game.audio.pause();configurePracticeAudio(game.audio,game.rate);game.audio.currentTime=Math.max(0,game.clock.start/1000)}catch{}}
  updateStageLayout();
  $("game").classList.toggle("minimal-hud",!!settings.minimalHud);
  $("gameOverlay").classList.add("hidden");$("gamePause").textContent="Pause";$("gameRate").textContent=game.training?fmtBpm(chartTempo(game.chart,game.source[0].t)*game.rate)+" BPM":Math.round(game.rate*100)+"%";$("attempt").textContent=game.attempt;$("gameRepProgress").textContent=game.config.crop&&!game.config.watch?"Reps "+game.tracker.label:"";$("gameMode").textContent=game.config.watch?"WATCH":game.training?trainingNames[game.training.mode]?.toUpperCase()||"FOCUS REPLAY":game.config.audio?"MUSIC":"SILENT DRILL";if(game.training)$("gameRepProgress").textContent=trainingStatus();
+ $("gameAudioStatus").classList.toggle("hidden",!game.audio);
+ if(game.audio)setSongStatus(game,"Ready");
  startGameMetro();updateHud();
+ if(game.audio&&game.clock.start>=0)startPracticeMusic(game,game.clock.start);
 }
 function eventTime(ev){
  const p=performance.now(),stamp=ev?.timeStamp;
@@ -764,7 +784,7 @@ function eventTime(ev){
 function now(frame=performance.now()){return game.clock.time(frame)}
 function gameTime(ev){return now(eventTime(ev))-(Number(settings.audioOffset)||0)*game.rate}
 function press(lane,source,ev){
- if(!game||game.finished||game.clock.paused||game.config.watch)return;
+ if(!game||game.finished||game.clock.paused||game.audioPending||game.config.watch)return;
  const t=gameTime(ev);
  if(game.player.press(lane,t,source)){
   if(settings.keySounds)beep(290+lane*41,settings.sfxVolume*.07,.025);
@@ -807,11 +827,41 @@ function updateGamepad(frame){
   else if(!down&&active){game.gamepadSources.delete(b.token);release(b.lane,b.id,{timeStamp:frame})}
  }
 }
+function setSongStatus(g,status){
+ const percent=fmtBpm((status==="Playing"?g.audio.playbackRate:g.rate)*100)+"%";
+ setText($("gameAudioStatus"),status==="Playing"?"Song "+percent:"Song "+status.toLowerCase()+" · "+percent);
+}
+function prepareSongLeadIn(g){
+ // Request playback from the launch gesture during a negative count-in.
+ // Silence the preroll and seek back to the source timestamp before gameplay.
+ const epoch=g.audioEpoch,audio=g.audio,volume=audio.volume;
+ audio.volume=0;
+ const done=()=>{
+  if(game!==g||g.audioEpoch!==epoch)return;
+  audio.pause();audio.volume=volume;
+ };
+ try{Promise.resolve(playPracticeAudio(audio,g.rate,0)).then(done,done)}catch{done()}
+}
+function settleSongStart(g,epoch,playing){
+ if(game!==g||g.audioEpoch!==epoch||!g.audioPending)return;
+ const pending=g.audioPending;
+ g.audioPending=null;g.audioEpoch++;
+ g.audioReady=playing;
+ if(!playing)g.audio.pause();
+ const t=playing?Math.max(0,g.audio.currentTime*1000):pending.t;
+ g.clock=new PlaybackClock(t,g.rate,performance.now());
+ setSongStatus(g,playing?(g.audio.volume===0?"Muted":"Playing"):"Unavailable");
+ if(!playing)toast("Song audio could not start. Continuing with notes.");
+ startGameMetro();
+}
 function startPracticeMusic(g,t){
- const epoch=++g.audioEpoch;g.audioReady=false;
- const valid=()=>game===g&&g.audioEpoch===epoch&&!g.finished&&!g.clock.paused;
- const fail=()=>{if(valid())toast("Music unavailable; continuing silently.")};
- try{Promise.resolve(playPracticeAudio(g.audio,g.rate,t)).then(()=>{if(valid())g.audioReady=true},fail)}catch{fail()}
+ const epoch=++g.audioEpoch;
+ g.audioStarted=true;g.audioReady=false;
+ g.audio.volume=clamp(Number(settings.musicVolume)||0,0,1);
+ g.audioPending={t,deadline:performance.now()+3000};
+ stopGameMetro();setSongStatus(g,"Loading");
+ const fail=()=>settleSongStart(g,epoch,false);
+ try{Promise.resolve(playPracticeAudio(g.audio,g.rate,t)).then(()=>settleSongStart(g,epoch,true),fail)}catch{fail()}
 }
 function tick(frame=performance.now()){
  if(!game)return;
@@ -821,19 +871,19 @@ function tick(frame=performance.now()){
  if(!idle&&Number.isFinite(delta)&&delta>0&&delta<200)game.fps=.9*game.fps+.1*1000/delta;
  game.lastFrame=frame;let t=now(frame);
  if(!game.clock.paused&&!game.finished){
-  if(game.audio&&!game.audioStarted&&t>=0){
-   game.audioStarted=true;startPracticeMusic(game,t);
-  }
+  if(game.audio&&!game.audioStarted&&t>=0)startPracticeMusic(game,0);
+  if(game.audioPending&&frame>=game.audioPending.deadline)settleSongStart(game,game.audioEpoch,false);
   if(game.audioReady&&!game.audio.paused&&!game.audio.seeking&&game.audio.readyState>=2)game.clock.correct(game.audio.currentTime*1000,frame);
-  t=now(frame);
-
-  if(game.config.watch){
-   while(game.autoIndex<game.autoEvents.length&&game.autoEvents[game.autoIndex].t<=t){
-    const ev=game.autoEvents[game.autoIndex++];if(ev.down)game.player.press(ev.lane,ev.t,ev.id);else game.player.release(ev.lane,ev.t,ev.id);
-   }
-  }else updateGamepad(frame);
-  game.player.advance(t-(game.config.watch?0:(Number(settings.audioOffset)||0)*game.rate));
-  if(t>game.range[1]+Math.max(100,game.player.windows[0]*1.6+Math.abs(settings.audioOffset||0)*game.rate))finishAttempt();
+  t=game.audioPending?.t??now(frame);
+  if(!game.audioPending){
+   if(game.config.watch){
+    while(game.autoIndex<game.autoEvents.length&&game.autoEvents[game.autoIndex].t<=t){
+     const ev=game.autoEvents[game.autoIndex++];if(ev.down)game.player.press(ev.lane,ev.t,ev.id);else game.player.release(ev.lane,ev.t,ev.id);
+    }
+   }else updateGamepad(frame);
+   game.player.advance(t-(game.config.watch?0:(Number(settings.audioOffset)||0)*game.rate));
+   if(t>game.range[1]+Math.max(100,game.player.windows[0]*1.6+Math.abs(settings.audioOffset||0)*game.rate))finishAttempt();
+  }
  }
  if(!game)return;
  if(game.finished&&game.nextAttemptAt!==null&&game.nextAttemptAt!==undefined){
@@ -891,7 +941,8 @@ function pauseGame(){
   if(game.audioStarted&&game.audio)startPracticeMusic(game,now());
   $("gameOverlay").classList.add("hidden");$("gamePause").textContent="Pause";
  }else{
-  game.clock.pause(performance.now());stopGameMetro();game.audioEpoch++;game.audioReady=false;game.audio?.pause();game.player.suspendInputs();game.gamepadSources.clear();
+  if(game.audioPending)game.clock=new PlaybackClock(game.audioPending.t,game.rate,performance.now());
+  game.clock.pause(performance.now());stopGameMetro();game.audioEpoch++;game.audioPending=null;game.audioReady=false;game.audio?.pause();game.player.suspendInputs();game.gamepadSources.clear();
   $("weakResult").classList.add("hidden");$("resultMetrics").classList.add("hidden");$("repOverlay").classList.add("hidden");$("stopReps").classList.add("hidden");$("overlayTitle").textContent="Paused";$("overlayText").textContent="Resume when you're ready."; $("overlayResume").textContent="Resume";$("gameOverlay").classList.remove("hidden");$("gamePause").textContent="Resume";
  }
 }
@@ -929,7 +980,7 @@ let resizeTimer;window.addEventListener("resize",()=>{updateStageLayout();surfac
 const savedTempo=load("mania-lab-tempo",{});
 if(Number.isFinite(savedTempo.bpm))$("bpm").value=clamp(savedTempo.bpm,30,400);
 if(Number.isFinite(savedTempo.rate))$("speed").value=clamp(savedTempo.rate,40,150);
-$("speedLabel").textContent=$("speed").value+"%";$("anSpeed").value=$("speed").value;
+$("speedLabel").textContent=$("speed").value+"%";$("anSpeed").value=clamp(Number(load("mania-lab-crop-speed",+$("speed").value))||100,25,200);
 setChart(makeChart());syncLibraryView();renderPatterns();updateInspector();$("useAudio").disabled=true;syncMetroUI();
 
 
