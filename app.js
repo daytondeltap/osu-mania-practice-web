@@ -1,6 +1,6 @@
 import {normalizeTraining,BpmLadder,composeTraining,isolateTraining,WeaknessTracker,PatternGrid} from "./training.js?v=46";
 import {CanvasSurface,FrameBudget} from "./performance.js?v=44";
-import {defaults,keyModes,parseOsu,beatAt} from "./upstream.js?v=44";
+import {defaults,keyModes,parseOsu,beatAt} from "./upstream.js?v=48";
 import {PracticePlayer,PlaybackClock,createScrollMap,JUDGE_COLORS,configurePracticeAudio,playPracticeAudio} from "./player-core.js?v=46";
 import {StageRenderer,paintPreview,laneColor} from "./stage-renderer.js?v=46";
 import {layoutStage,desiredStageWidth} from "./playfield-layout.js?v=46";
@@ -322,7 +322,7 @@ function renderSettings(){
   $("resetKeys").onclick=()=>{settings.keybinds.keyModes[bindMode-1]=structuredClone(keyModes[bindMode-1]);writeSettings();renderSettings()};
   document.querySelectorAll("[data-lane][data-slot]").forEach(b=>b.onclick=()=>captureBinding(b,+b.dataset.lane,+b.dataset.slot));
  }else{
-  $("settingsFields").innerHTML=section("Practice modifiers",'<label class="setting"><span>Constant scroll speed<small>Ignore scroll-velocity changes</small></span><input type="checkbox" id="constant" '+(settings.mods.constantSpeed?"checked":"")+'></label><label class="setting"><span>Mirror lanes</span><input type="checkbox" id="mirror" '+(settings.mods.mirror?"checked":"")+'></label><label class="setting"><span>OD override<small>-1 uses beatmap OD; 0–10 manually sets it</small></span><input id="odOverride" type="number" min="-1" max="10" step=".5" value="'+settings.mods.odOverride+'"></label>'+control("countIn","Count-in (seconds)",1,5,1)+control("audioOffset","Input timing offset (ms)",-200,200,1)+control("noteOffset","Visual note offset (px)",-70,70,1)+check("performanceMode","Performance mode","Force lightweight rendering; automatic optimization is always on"))+'<p class="muted">Changes to OD, count-in, mirror and constant speed apply to the next practice attempt.</p>';
+  $("settingsFields").innerHTML=section("Practice modifiers",check("restartOnMiss","Instant miss","Restart the exercise on the first MISS judgement")+'<label class="setting"><span>Constant scroll speed<small>Ignore scroll-velocity changes</small></span><input type="checkbox" id="constant" '+(settings.mods.constantSpeed?"checked":"")+'></label><label class="setting"><span>Mirror lanes</span><input type="checkbox" id="mirror" '+(settings.mods.mirror?"checked":"")+'></label><label class="setting"><span>OD override<small>-1 uses beatmap OD; 0–10 manually sets it</small></span><input id="odOverride" type="number" min="-1" max="10" step=".5" value="'+settings.mods.odOverride+'"></label>'+control("countIn","Count-in (seconds)",1,5,1)+control("audioOffset","Input timing offset (ms)",-200,200,1)+control("noteOffset","Visual note offset (px)",-70,70,1)+check("performanceMode","Performance mode","Force lightweight rendering; automatic optimization is always on"))+'<p class="muted">Changes to OD, count-in, mirror and constant speed apply to the next practice attempt.</p>';
   $("constant").onchange=e=>{settings.mods.constantSpeed=e.target.checked;writeSettings()};
   $("mirror").onchange=e=>{settings.mods.mirror=e.target.checked;writeSettings()};
   $("odOverride").onchange=e=>{settings.mods.odOverride=clamp(+e.target.value,-1,10);writeSettings()};
@@ -757,11 +757,13 @@ function resetAttempt(){
  if(game.trainingNext){const next=game.trainingNext;game.trainingNext=null;applyTrainingBase(next)}
  game.weakness=new WeaknessTracker(game.range,game.rate);game.weakSuggestion=null;$("weakResult").classList.add("hidden");updateTrainingHeader();
  game.renderer=new StageRenderer(game.chart.keys);
+ game.missRestartPending=false;
  if(game.budget)game.budget.nextAttempt();else game.budget=new FrameBudget({memory:navigator.deviceMemory,cores:navigator.hardwareConcurrency,dpr:devicePixelRatio||1});
  game.lastPaint=0;game.lastStatus=0;game.sectionIndex=0;game.hudNodes=null;cacheBindings();
  game.attemptSource=game.source.map(x=>({...x,lane:settings.mods.mirror?game.chart.keys-1-x.lane:x.lane}));
  game.player=new PracticePlayer(game.attemptSource,game.chart.keys,{rate:game.rate,od:settings.mods.odOverride>=0?settings.mods.odOverride:game.chart.od,onJudgement:j=>{
   if(!game)return;
+  if(!game.config.watch&&settings.restartOnMiss&&j.grade===0)game.missRestartPending=true;
   game.renderer.judgment(j,performance.now());game.hudDirty=true;if(!game.config.watch)game.weakness.record(j);
  }});
  game.scroll=createScrollMap(game.chart,settings.mods.constantSpeed);
@@ -784,7 +786,7 @@ function eventTime(ev){
 function now(frame=performance.now()){return game.clock.time(frame)}
 function gameTime(ev){return now(eventTime(ev))-(Number(settings.audioOffset)||0)*game.rate}
 function press(lane,source,ev){
- if(!game||game.finished||game.clock.paused||game.audioPending||game.config.watch)return;
+ if(!game||game.finished||game.clock.paused||game.audioPending||game.missRestartPending||game.config.watch)return;
  const t=gameTime(ev);
  if(game.player.press(lane,t,source)){
   if(settings.keySounds)beep(290+lane*41,settings.sfxVolume*.07,.025);
@@ -792,7 +794,7 @@ function press(lane,source,ev){
  }
 }
 function release(lane,source,ev){
- if(!game||game.finished||game.config.watch)return;
+ if(!game||game.finished||game.missRestartPending||game.config.watch)return;
  const tokens=game.player.sources[lane];
  if(game.clock.paused){tokens?.delete(source);return}
  if(game.player.release(lane,gameTime(ev),source))game.hudDirty=true;
@@ -863,6 +865,15 @@ function startPracticeMusic(g,t){
  const fail=()=>settleSongStart(g,epoch,false);
  try{Promise.resolve(playPracticeAudio(g.audio,g.rate,t)).then(()=>settleSongStart(g,epoch,true),fail)}catch{fail()}
 }
+// Restart outside judgement callbacks so the previous player can finish its update.
+function restartAfterMiss(){
+ if(!game.missRestartPending)return false;
+ if(!settings.restartOnMiss){game.missRestartPending=false;return false}
+ game.attempt++;
+ resetAttempt();
+ toast("Miss · restarting");
+ return true;
+}
 function tick(frame=performance.now()){
  if(!game)return;
  const started=performance.now(),idle=game.finished||game.clock.paused;
@@ -871,6 +882,7 @@ function tick(frame=performance.now()){
  if(!idle&&Number.isFinite(delta)&&delta>0&&delta<200)game.fps=.9*game.fps+.1*1000/delta;
  game.lastFrame=frame;let t=now(frame);
  if(!game.clock.paused&&!game.finished){
+  if(restartAfterMiss()){raf=requestAnimationFrame(tick);return}
   if(game.audio&&!game.audioStarted&&t>=0)startPracticeMusic(game,0);
   if(game.audioPending&&frame>=game.audioPending.deadline)settleSongStart(game,game.audioEpoch,false);
   if(game.audioReady&&!game.audio.paused&&!game.audio.seeking&&game.audio.readyState>=2)game.clock.correct(game.audio.currentTime*1000,frame);
@@ -881,8 +893,10 @@ function tick(frame=performance.now()){
      const ev=game.autoEvents[game.autoIndex++];if(ev.down)game.player.press(ev.lane,ev.t,ev.id);else game.player.release(ev.lane,ev.t,ev.id);
     }
    }else updateGamepad(frame);
-   game.player.advance(t-(game.config.watch?0:(Number(settings.audioOffset)||0)*game.rate));
+   if(!game.missRestartPending)game.player.advance(t-(game.config.watch?0:(Number(settings.audioOffset)||0)*game.rate));
+   if(restartAfterMiss()){raf=requestAnimationFrame(tick);return}
    if(t>game.range[1]+Math.max(100,game.player.windows[0]*1.6+Math.abs(settings.audioOffset||0)*game.rate))finishAttempt();
+   if(restartAfterMiss()){raf=requestAnimationFrame(tick);return}
   }
  }
  if(!game)return;
@@ -907,7 +921,10 @@ function tick(frame=performance.now()){
  if(game)raf=requestAnimationFrame(tick);
 }
 function finishAttempt(){
- if(game.finished)return;game.finished=true;stopGameMetro();game.clock.pause(performance.now());game.audio?.pause();game.player.finish(game.range[1]);updateHud();
+ if(game.finished)return;
+ game.player.finish(game.range[1]);
+ if(game.missRestartPending)return;
+ game.finished=true;stopGameMetro();game.clock.pause(performance.now());game.audio?.pause();updateHud();
  const s=game.player.score,acc=s.accuracy,rate=game.rate;
  let autoNext=game.tracker.record({acc,rate,miss:s.counts[0],score:Math.round(s.score)});
  if(game.config.crop&&!game.config.watch){lastCropSession=game.tracker;renderReps();$("gameRepProgress").textContent="Reps "+game.tracker.label}
